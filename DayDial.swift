@@ -1,0 +1,461 @@
+import SwiftUI
+
+// MARK: - Colors: quiet greys, with amber only for charging and the main accent
+
+enum Palette {
+    private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
+        func rgb(_ v: UInt32) -> NSColor {
+            NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+        }
+        return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? rgb(dark) : rgb(light) })
+    }
+    static let back = pair(0xFFFFFF, 0x19191B)
+    static let face = pair(0xF1F1F2, 0x232325)
+    static let area = pair(0xCFCFD3, 0x4A4A4E)
+    static let chosen = pair(0xE0E0E3, 0x343437)
+    static let hairline = pair(0xE3E3E5, 0x2D2D30)
+    static let ink = pair(0x171717, 0xEDEDED)
+    static let soft = pair(0x525252, 0xA1A1A6)
+    static let muted = pair(0x737373, 0x85858B)
+    static let amber = pair(0xA86200, 0xE9A23B)
+    static let warning = pair(0xB4412C, 0xF0876F)
+}
+
+// MARK: - The day, as pieces of a 24-hour dial
+
+struct DialPiece: Equatable {
+    enum Kind { case charger, battery, gap }     // gap: asleep, off, or the app wasn't running
+    var kind: Kind
+    var samples: [Sample]
+
+    static let longestGap = 600.0
+
+    static func make(_ samples: [Sample]) -> [DialPiece] {
+        var out: [DialPiece] = []
+        var last = Kind.battery
+        for (a, b) in zip(samples, samples.dropFirst()) {
+            let kind: Kind
+            if b.time.timeIntervalSince(a.time) > longestGap {
+                kind = .gap
+            } else {
+                // Older readings don't say, so a rising level means it was charging.
+                kind = b.charger.map { $0 ? .charger : .battery } ?? (b.percent > a.percent ? .charger : b.percent < a.percent ? .battery : last)
+                last = kind
+            }
+            if out.last?.kind == kind { out[out.count - 1].samples.append(b) } else { out.append(DialPiece(kind: kind, samples: [a, b])) }
+        }
+        return out
+    }
+}
+
+enum Dial {
+    /// Position on the dial from 0 to 1, with midnight at the top.
+    static func turn(_ date: Date, calendar: Calendar = .current) -> Double {
+        let c = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return (Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60 + Double(c.second ?? 0) / 3600) / 24
+    }
+    /// The reading nearest to a place on the dial, if there is one within 10 minutes.
+    static func nearest(_ turn: Double, in samples: [Sample], calendar: Calendar = .current) -> Sample? {
+        func away(_ s: Sample) -> Double {
+            let d = abs(Dial.turn(s.time, calendar: calendar) - turn)
+            return min(d, 1 - d)
+        }
+        guard let best = samples.min(by: { away($0) < away($1) }), away(best) * 1440 <= 10 else { return nil }
+        return best
+    }
+}
+
+struct DayDial: View {
+    let samples: [Sample]
+    let percent: Int
+    let now: Date
+    let limit: Int?                  // only while the charge limit is on
+    let readyMinute: Int?
+    @State private var pointed: Sample?
+
+    private let inner = 0.19, outer = 0.40   // as a share of the size
+
+    private func point(_ turn: Double, _ radius: Double, _ size: Double) -> CGPoint {
+        CGPoint(x: size / 2 + sin(turn * 2 * .pi) * radius * size, y: size / 2 - cos(turn * 2 * .pi) * radius * size)
+    }
+    private func radius(_ percent: Double) -> Double { inner + (outer - inner) * min(100, max(0, percent)) / 100 }
+
+    /// Whole-percent readings make tiny steps. Averaging neighbours draws the line as one smooth stroke.
+    static func smooth(_ levels: [Double]) -> [Double] {
+        levels.indices.map { i in
+            let reach = min(5, i, levels.count - 1 - i)      // the ends stay exact, so pieces still join up
+            let part = levels[(i - reach)...(i + reach)]
+            return part.reduce(0, +) / Double(part.count)
+        }
+    }
+
+    /// Points along a piece, filled in every few minutes so long stretches follow the circle.
+    private func curve(_ s: [Sample], _ size: Double) -> [(line: CGPoint, base: CGPoint)] {
+        var out: [(CGPoint, CGPoint)] = []
+        let levels = DayDial.smooth(s.map { Double($0.percent) })
+        for i in s.indices.dropLast() {
+            let a = s[i], length = s[i + 1].time.timeIntervalSince(a.time), steps = max(1, Int(length / 240))
+            for k in 0..<steps {
+                let f = Double(k) / Double(steps), t = Dial.turn(a.time + length * f)
+                out.append((point(t, radius(levels[i] + (levels[i + 1] - levels[i]) * f), size), point(t, inner, size)))
+            }
+        }
+        if let l = s.last { out.append((point(Dial.turn(l.time), radius(Double(l.percent)), size), point(Dial.turn(l.time), inner, size))) }
+        return out
+    }
+    private func line(_ a: CGPoint, _ b: CGPoint) -> Path { Path { $0.move(to: a); $0.addLine(to: b) } }
+
+    private func draw(_ c: GraphicsContext, _ size: Double) {
+        let k = max(1, size / 268)
+        func circle(_ r: Double) -> Path {
+            Path(ellipseIn: CGRect(x: (0.5 - r) * size, y: (0.5 - r) * size, width: r * 2 * size, height: r * 2 * size))
+        }
+        c.fill(circle(outer), with: .color(Palette.face))
+
+        let pieces = DialPiece.make(samples + [Sample(time: now, percent: percent)])
+        let curves = pieces.map { ($0.kind, curve($0.samples, size)) }
+        // One shape for each unbroken stretch, so no seams show where charging starts or stops.
+        for run in curves.split(whereSeparator: { $0.0 == .gap }) {
+            let pts = run.flatMap { $0.1 }
+            var area = Path()
+            area.addLines(pts.map(\.line) + pts.map(\.base).reversed())
+            area.closeSubpath()
+            c.fill(area, with: .color(Palette.area))
+        }
+        c.fill(circle(inner), with: .color(Palette.back))
+        if let limit {
+            c.stroke(circle(radius(Double(limit))), with: .color(Palette.soft), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+        }
+        for (kind, pts) in curves {
+            var p = Path()
+            p.addLines(pts.map(\.line))
+            switch kind {
+            case .gap: c.stroke(p, with: .color(Palette.muted), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 4]))
+            case .charger: c.stroke(p, with: .color(Palette.amber), style: StrokeStyle(lineWidth: 3 * k, lineCap: .round, lineJoin: .round))
+            case .battery: c.stroke(p, with: .color(Palette.ink), style: StrokeStyle(lineWidth: 3 * k, lineCap: .round, lineJoin: .round))
+            }
+        }
+        for h in 0..<24 {
+            let t = Double(h) / 24
+            c.stroke(line(point(t, outer + 0.012, size), point(t, outer + (h % 6 == 0 ? 0.036 : 0.024), size)), with: .color(Palette.muted), lineWidth: 1)
+            if h % 6 == 0 {
+                c.draw(Text("\(h)").font(.system(size: 11 * min(k, 1.2))).foregroundColor(Palette.soft), at: point(t, 0.472, size))
+            }
+        }
+        if let readyMinute {
+            let t = Double(readyMinute) / 1440
+            c.stroke(line(point(t, outer - 0.03, size), point(t, outer + 0.036, size)), with: .color(Palette.amber), style: StrokeStyle(lineWidth: 5 * k, lineCap: .round))
+        }
+        let t = Dial.turn(now), tip = point(t, radius(Double(percent)), size)
+        c.stroke(line(point(t, inner, size), point(t, outer, size)), with: .color(Palette.ink), lineWidth: 1)
+        let dot = Path(ellipseIn: CGRect(x: tip.x - 5 * k, y: tip.y - 5 * k, width: 10 * k, height: 10 * k))
+        c.fill(dot, with: .color(percent <= 20 ? Palette.warning : Palette.ink))
+        c.stroke(dot, with: .color(Palette.face), lineWidth: 2)
+        if let pointed {
+            let at = point(Dial.turn(pointed.time), radius(Double(pointed.percent)), size)
+            c.stroke(Path(ellipseIn: CGRect(x: at.x - 5 * k, y: at.y - 5 * k, width: 10 * k, height: 10 * k)), with: .color(Palette.ink), lineWidth: 1.5)
+        }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let size = min(g.size.width, g.size.height)
+            ZStack {
+                Canvas { c, _ in draw(c, size) }
+                VStack(spacing: 0) {
+                    Text("\(pointed?.percent ?? percent)%").font(.system(size: 30 * max(1, size / 268), weight: .medium)).monospacedDigit().foregroundStyle(Palette.ink)
+                    if let pointed {
+                        Text(pointed.time.formatted(date: .omitted, time: .shortened)).font(.system(size: 11 * min(1.2, max(1, size / 268)))).foregroundStyle(Palette.soft)
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+            .contentShape(Circle())
+            .onContinuousHover { phase in
+                guard case .active(let p) = phase else { pointed = nil; return }
+                let dx = p.x - size / 2, dy = size / 2 - p.y, r = hypot(dx, dy) / size
+                guard r > inner, r < 0.5 else { pointed = nil; return }
+                let turn = atan2(dx, dy) / (2 * .pi)
+                pointed = Dial.nearest(turn < 0 ? turn + 1 : turn, in: samples)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityElement()
+        .accessibilityLabel("Battery over the last 24 hours")
+        .accessibilityValue("Now \(percent)%" + (limit.map { ", limit \($0)%" } ?? ""))
+    }
+}
+
+// MARK: - What the panel says
+
+extension Monitor {
+    var readyText: String {
+        let f = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
+        if let t = readyTarget { return "Charging to 100% for \(t.formatted(f))" + (reading.pluggedIn ? "" : ". Plug in the charger") }
+        guard let t = ready.next(after: Date()) else { return "Choose at least one day" }
+        return "Ready by \(t.formatted(f))"
+    }
+    var heatText: String {
+        reading.charging && reading.measured <= HeatGuard.pauseLevel ? "Warm, but charging can't be paused below 50%" : "Resumes when the battery cools to \(Int(heatLimit - HeatGuard.coolBy)) °C"
+    }
+    /// The one thing worth knowing under the status.
+    var note: (text: String, warn: Bool) {
+        if let setupError { return (setupError, true) }
+        if notApplied { return ("The Mac hasn't accepted the new limit yet", true) }
+        if heatPaused { return (heatText, true) }
+        if case .draining = chargerVerdict { return ("This charger can't keep up right now", true) }
+        if hardwareLimit < 0 { return (Self.noControl, false) }
+        if !installed { return ("Charge limit isn't set up", false) }
+        if !limiterOn { return ("No charge limit", false) }
+        if full.active { return ("Charging to 100% once" + (reading.pluggedIn ? "" : ". Plug in the charger"), false) }
+        if let over = overLimitText { return (over, false) }
+        return (ready.on ? readyText : "Charge limit \(Int(limit))%", false)
+    }
+    /// Apple silicon Macs, and Intel Macs without the control.
+    static let noControl = "Charge limit works on Intel MacBooks. On Apple silicon, use System Settings > Battery"
+    /// Why the level is above the limit, when it is.
+    var overLimitText: String? {
+        let r = reading, l = Int(limit)
+        guard limiting, !lifted, !heatPaused, r.percent > l else { return nil }
+        if !r.pluggedIn { return "Above \(l)% from an earlier charge. It comes down as you use it" }
+        return r.percent - l <= ChargeLimit.overshoot ? "A few points over \(l)% is normal on Intel Macs" : "Above \(l)% from an earlier charge. It settles as the Mac uses power"
+    }
+}
+
+// MARK: - Main panel
+
+struct MainButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.back)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(Palette.ink.opacity(!enabled ? 0.4 : configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+    }
+}
+
+struct QuietButton: ButtonStyle {
+    @State private var over = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 12)).foregroundStyle(over ? Palette.ink : Palette.soft)
+            .padding(.horizontal, 8).frame(minHeight: 28)
+            .background(over || configuration.isPressed ? Palette.face : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
+    }
+}
+
+/// The one main button, shared by the panel and the dashboard.
+struct MainAction: View {
+    @ObservedObject var m: Monitor
+    @ViewBuilder private var button: some View {
+        if m.hardwareLimit >= 0 {
+            if !m.installed {
+                Button(m.settingUp ? "Setting up…" : "Set up charge limit…") { m.setup("install") }.disabled(m.settingUp)
+            } else if !m.limiterOn {
+                Button("Stop charging at \(Int(m.limit))%") { m.limiterOn = true }
+            } else if m.full.active {
+                Button("Go back to \(Int(m.limit))%") { m.full.active = false }
+            } else {
+                Button("Charge to 100%") { m.full.start() }
+            }
+        }
+    }
+    var body: some View { button.buttonStyle(MainButton()) }
+}
+
+struct MainPanel: View {
+    @ObservedObject var m: Monitor
+
+    private func figure(_ name: String, _ value: String, warn: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.system(size: 12)).foregroundStyle(Palette.soft)
+            Text(value).font(.system(size: 15, weight: .medium)).monospacedDigit().foregroundStyle(warn ? Palette.warning : Palette.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        let r = m.reading, note = m.note
+        VStack(alignment: .leading, spacing: 0) {
+            DayDial(samples: m.samples, percent: r.percent, now: Clock.now, limit: m.limiting ? Int(m.limit) : nil,
+                    readyMinute: m.limiting && m.ready.on ? m.ready.minute : nil)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(m.status).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.ink)
+                Text(note.text).font(.system(size: 13)).foregroundStyle(note.warn ? Palette.warning : Palette.soft)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 12)
+            Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 16)
+            HStack(spacing: 12) {
+                figure(r.watts < -0.5 ? "Using" : r.watts > 0.5 ? "Charging at" : "Battery power", String(format: "%.0f W", abs(r.watts)))
+                figure("Temperature", String(format: "%.0f °C", r.celsius), warn: m.heatPaused)
+                figure("Health", String(format: "%.0f%%", r.health))
+            }
+            MainAction(m: m).padding(.top, 16)
+            HStack(spacing: 4) {
+                Button("Dashboard") { Windows.shared.show(.dashboard) }
+                Button("Settings") { Windows.shared.show(.settings) }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+            .buttonStyle(QuietButton())
+            .padding(.horizontal, -8).padding(.top, 8)
+        }
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
+        .frame(width: 300)
+        .background(Palette.back)
+        .onAppear { m.refresh() }
+    }
+}
+
+// MARK: - Settings
+
+struct SettingsView: View {
+    @ObservedObject var m: Monitor
+    var height: CGFloat? = 680       // scrolls when there is more; previews show all of it
+
+    private var readyTime: Binding<Date> {
+        Binding(get: { Calendar.current.date(bySettingHour: m.ready.minute / 60, minute: m.ready.minute % 60, second: 0, of: Date()) ?? Date() },
+                set: {
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                    m.ready.minute = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+                })
+    }
+    private func hint(_ text: String, warn: Bool = false) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(warn ? Palette.warning : Palette.soft).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var days: some View {
+        let cal = Calendar.current
+        return HStack(spacing: 4) {
+            ForEach(0..<7, id: \.self) { i in
+                let d = (cal.firstWeekday - 1 + i) % 7 + 1, chosen = m.ready.days.contains(d)
+                Button { if chosen { m.ready.days.remove(d) } else { m.ready.days.insert(d) } } label: {
+                    Text(cal.shortStandaloneWeekdaySymbols[d - 1]).font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .background(chosen ? Palette.ink : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.area, lineWidth: chosen ? 0 : 1))
+                        .foregroundStyle(chosen ? Palette.back : Palette.soft)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(cal.standaloneWeekdaySymbols[d - 1])
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+    }
+
+    private var level: some View {
+        LabeledContent("Level") {
+            HStack(spacing: 12) {
+                Slider(value: $m.limit, in: 50...100, step: 5).labelsHidden().accessibilityLabel("Charge level")
+                Text("\(Int(m.limit))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+            }
+            .frame(width: 240)
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section("Charge limit") {
+                if m.hardwareLimit < 0 {
+                    hint(Monitor.noControl + ". VoltKeeper still alerts you at the level below.")
+                    level
+                } else if m.installed {
+                    Toggle("Stop charging at a set level", isOn: $m.limiterOn)
+                    level
+                    Toggle("Keep the limit after quitting", isOn: $m.keepAfterQuit).disabled(!m.limiterOn)
+                    hint("Your Mac's limit is now \(m.hardwareLimit)%. macOS may show up to \(min(100, m.hardwareLimit + ChargeLimit.overshoot))%, and a little more after sleep.")
+                    if m.notApplied { hint("The Mac hasn't accepted the new limit. VoltKeeper will keep trying.", warn: true) }
+                } else {
+                    LabeledContent("Not set up") { Button(m.settingUp ? "Setting up…" : "Set up…") { m.setup("install") }.disabled(m.settingUp) }
+                    level
+                    hint("Setup asks for your Mac password once.")
+                }
+                if let e = m.setupError { hint(e, warn: true) }
+            }
+            if m.installed {
+                Section("Ready by") {
+                    Toggle("Charge to 100% before a set time", isOn: $m.ready.on).disabled(!m.limiterOn)
+                    if m.ready.on && m.limiterOn {
+                        DatePicker("Time", selection: readyTime, displayedComponents: .hourAndMinute)
+                        days
+                        hint(m.readyText + (m.readyTarget == nil && !m.ready.days.isEmpty ? ". Leave the charger plugged in." : "."))
+                    }
+                }
+                Section("Heat pause") {
+                    Toggle("Pause charging when the battery is hot", isOn: $m.heatOn)
+                    if m.heatOn {
+                        Stepper("Pause at \(Int(m.heatLimit)) °C", value: $m.heatLimit, in: 35...45, step: 1)
+                        hint(m.heatPaused ? m.heatText + "." : "The battery is \(Int(m.reading.celsius.rounded())) °C now. Charging can't be paused below 50%.")
+                    }
+                }
+            }
+            Section("General") {
+                Toggle("Open at login", isOn: Binding(get: { m.openAtLogin }, set: { m.setOpenAtLogin($0) }))
+                if let e = m.loginError { hint(e, warn: true) }
+            }
+            Section("Alerts") {
+                Toggle(m.limiting ? "Battery at 20%, or a charger that can't keep up" : "Battery at \(Int(m.limit))% and 20%, or a charger that can't keep up", isOn: $m.alertsOn)
+                Toggle("Restart reminder after \(MacHealth.restartAfterDays) days", isOn: $m.restartReminder)
+                if !m.notificationsAllowed {
+                    hint("Notifications are off for VoltKeeper, so you'll only hear a sound. Turn them on in System Settings > Notifications.", warn: true)
+                }
+            }
+            if m.installed {
+                Section {
+                    LabeledContent("Charge limit helper") { Button("Remove…") { m.setup("uninstall") }.disabled(m.settingUp) }
+                    hint("Puts the limit back to 100% and removes the helper. Do this before deleting VoltKeeper.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .toggleStyle(.switch)
+        .tint(Palette.amber)
+        .frame(width: 460, height: height)
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear { m.refresh() }
+    }
+}
+
+// MARK: - Windows
+
+@MainActor final class Windows {
+    enum Kind { case panel, dashboard, settings }
+    static let shared = Windows()
+    private var open: [Kind: NSWindow] = [:]
+
+    private func make(_ kind: Kind) -> NSWindow {
+        let host: NSViewController
+        switch kind {
+        case .panel: let h = NSHostingController(rootView: MainPanel(m: .shared)); h.sizingOptions = .preferredContentSize; host = h
+        case .dashboard: let h = NSHostingController(rootView: Dashboard(m: .shared)); h.sizingOptions = .minSize; host = h
+        case .settings: let h = NSHostingController(rootView: SettingsView(m: .shared)); h.sizingOptions = .preferredContentSize; host = h
+        }
+        let w = NSWindow(contentViewController: host)
+        w.title = kind == .panel ? "VoltKeeper" : kind == .dashboard ? "VoltKeeper dashboard" : "VoltKeeper settings"
+        w.styleMask = [.titled, .closable]
+        if kind == .dashboard {
+            w.styleMask.formUnion([.resizable, .miniaturizable, .fullSizeContentView])
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.setContentSize(Dashboard.size)
+        }
+        w.isReleasedWhenClosed = false
+        return w
+    }
+
+    func show(_ kind: Kind) {
+        let existing = open[kind], w = existing ?? make(kind), wasVisible = w.isVisible
+        open[kind] = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        guard !wasVisible else { return }
+        DispatchQueue.main.async {   // once SwiftUI has sized it
+            guard let area = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+            w.setFrameOrigin(NSPoint(x: area.midX - w.frame.width / 2, y: area.midY - w.frame.height / 2))
+        }
+    }
+}

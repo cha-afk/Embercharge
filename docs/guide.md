@@ -1,0 +1,121 @@
+# User guide
+
+[Back to the README](../README.md)
+
+- [Panel](#panel)
+- [Dashboard](#dashboard): [Today](#today), [Sessions](#sessions), [Sleep](#sleep), [Battery health](#battery-health), [Mac](#mac)
+- [Settings](#settings): [Charge limit](#charge-limit), [Ready by](#ready-by), [Heat pause](#heat-pause), [General](#general), [Alerts](#alerts)
+- [Why the level can be above your limit](#why-the-level-can-be-above-your-limit)
+- [When something looks wrong](#when-something-looks-wrong)
+
+## Panel
+
+![The panel in light and dark mode](images/panel.jpg)
+
+Click the ring in the menu bar. The panel follows your Mac's light or dark mode.
+
+![The dial, with each part labelled](images/dial.png)
+
+In light mode the battery line and the dot are black instead of white.
+
+## Dashboard
+
+Open it from the panel with **Dashboard**. Point at a chart to see the numbers behind it.
+
+### Today
+
+![The Today page](images/today.jpg)
+
+The day dial, larger, with the time spent on the charger, on battery and asleep. The charger check is here too. It compares what your charger can deliver with what your Mac uses, so it gets better after some time on battery.
+
+### Sessions
+
+![The Sessions page](images/sessions.jpg)
+
+A session starts when you unplug and ends when you plug in again. Sessions under 15 minutes of use aren't kept.
+
+- **Watts** is the average power used while the Mac was awake. Lower is better.
+- **Usual** is the level your earlier sessions suggest is normal for you.
+- **Busiest apps** shows each app's share of processor time. That is a good hint, but not an exact measure of battery use: the screen and graphics aren't included.
+
+### Sleep
+
+![The Sleep page](images/sleep.jpg)
+
+VoltKeeper records sleeps of 30 minutes or more. Losing up to 0.7% an hour is normal. Above that, it looks in your Mac's own power log for what kept waking it and names the most likely cause.
+
+**Keeping your Mac awake now** lists apps that have stopped your Mac from sleeping for 10 minutes or more.
+
+### Battery health
+
+![The Battery health page](images/battery-health.jpg)
+
+How much the battery holds compared with when it was new, with one averaged reading a day. Small ups and downs are normal, so look at the trend over months.
+
+**Save battery report…** makes a one-page PDF, useful when you sell your Mac. It leaves out your name and serial number.
+
+### Mac
+
+![The Mac page](images/mac.jpg)
+
+Memory, storage and the time since the last restart.
+
+## Settings
+
+![The settings](images/settings.jpg)
+
+### Charge limit
+
+| Setting | What it does |
+|---|---|
+| **Stop charging at a set level** | Turns the limit on or off |
+| **Level** | 50% to 100%, in steps of 5. 80% is a good everyday choice. |
+| **Keep the limit after quitting** | Off: quitting VoltKeeper puts the limit back to 100%. On: the limit stays. |
+
+The percentage macOS shows can end up a few points above your level. That is normal.
+
+**Charge to 100%** in the panel lifts the limit once. The limit comes back when the battery is full or you unplug.
+
+### Ready by
+
+Your Mac stays at the limit and finishes charging before the time you set, on the days you choose. Leave the charger plugged in.
+
+An app can't do anything while the Mac sleeps. If the time is within 12 hours when your Mac goes to sleep on the charger, VoltKeeper lifts the limit right then, so the battery may be full earlier than you asked.
+
+### Heat pause
+
+Pauses charging when the battery reaches the temperature you set, and starts again when it is 3 °C cooler. It can't pause below 50%, because that is the lowest level the helper accepts. A pause ends when the Mac goes to sleep, since a sleeping Mac cools down by itself.
+
+### General
+
+**Open at login** is on after you first open VoltKeeper from Applications. Leave it on: the charge limit only follows "Charge to 100%", Ready by and Heat pause while the app is running.
+
+### Alerts
+
+- **Battery at 20%, or a charger that can't keep up.** If the charge limit is off, this also tells you when to unplug.
+- **Restart reminder after 14 days**, then at most once a week.
+
+## Why the level can be above your limit
+
+The panel tells you which of these it is.
+
+| What you see | Why |
+|---|---|
+| **1 to 3 points over**, plugged in | Normal on Intel Macs. The battery controller stops a little above the level it is given. |
+| **More after a night on the charger** | The Mac tops up a little while asleep or shut down. |
+| **Well above, plugged in** | It was charged higher earlier, for example with "Charge to 100%". Plugged in, the Mac runs on the charger, so the level comes down slowly. |
+| **Above, on battery** | Same reason. It comes down as you use the Mac. |
+| **Exactly 100%** | "Charge to 100%" or Ready by is on, or the limit is off. |
+
+macOS's own **Optimized Battery Charging** can hold the battery at 80% for a while, too. You can leave it on.
+
+## When something looks wrong
+
+| What you see | What to do |
+|---|---|
+| **The ring isn't in the menu bar** | Open VoltKeeper from Applications. On a full menu bar macOS can hide icons, so quit another menu bar app and look again. A full-screen app hides the whole menu bar. |
+| **Plugged in, not charging** | Normal when the battery is near your limit. If it is well below, click **Charge to 100%**. Still nothing after a minute or two? Then the limit isn't the cause: try another port, cable and socket. |
+| **The battery drops while plugged in** | The charger may be too weak or badly connected. Look at the charger check on **Today**, then try another port or cable. |
+| **The limit isn't applied** | Wait 20 seconds. If it stays that way, remove the helper in Settings and set it up again. |
+| **Sleep or Sessions is empty** | These pages fill up as you use your Mac with VoltKeeper open. |
+| **No alerts appear** | Allow VoltKeeper in **System Settings > Notifications**. |

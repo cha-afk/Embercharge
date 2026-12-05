@@ -1,0 +1,147 @@
+<a href="#install"><img src="docs/images/hero.jpg" alt="VoltKeeper: your battery's whole day, on one dial. Stop charging where you choose. See where the rest went."></a>
+
+<div align="center">
+
+# VoltKeeper
+
+**The menu bar battery app for Intel MacBooks**
+
+[Features](#features) &nbsp;·&nbsp; [Read the dial](#read-the-dial) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [User guide](docs/guide.md) &nbsp;·&nbsp; [How it works](docs/how-it-works.md)
+
+<sub>macOS 14 or later &nbsp;·&nbsp; No account &nbsp;·&nbsp; No tracking &nbsp;·&nbsp; Never goes online</sub>
+
+</div>
+
+<br>
+
+## Features
+
+### Charge with care
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/card-limit.jpg" alt="Settings for the charge limit, set to 80%">
+<h4>Charge limit</h4>
+Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. If the level reads a few points over, VoltKeeper tells you why.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/card-full.jpg" alt="Settings for Ready by, set to 07:30 on weekdays">
+<h4>Ready by</h4>
+Rest at your limit, then reach 100% before you leave, on the days you choose.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/card-heat.jpg" alt="Settings for pausing at 38 °C">
+<h4>Heat pause</h4>
+Charging pauses when the battery gets hot and carries on once it has cooled down.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/card-health.jpg" alt="A chart of battery health over three months, at 89%">
+<h4>Battery health</h4>
+Follow your battery's capacity over the months, and save a one-page PDF report when you sell your Mac.
+</td>
+</tr>
+</table>
+
+### Find out where it went
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/card-sessions.jpg" alt="A chart comparing power use across the last five times on battery">
+<h4>Sessions</h4>
+What each stretch on battery cost, how it compares with your usual, and which apps were busiest.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/card-sleep.jpg" alt="A chart of battery lost in each sleep, with one night far above normal">
+<h4>Sleep</h4>
+How much each night cost, and what probably kept waking your Mac.
+</td>
+</tr>
+</table>
+
+**Also inside:** a charger check that warns you when your charger can't keep up, a low battery alert, and a quick look at memory, storage and your last restart.
+
+<br>
+
+## Read the dial
+
+The last 24 hours as a clock, with midnight at the top. The further out the line, the fuller the battery. Point anywhere on it to see the level at that time.
+
+<img src="docs/images/dial.png" alt="The dial with labels. Amber line: on the charger. White line: on battery. Empty part: asleep, or app closed. White dot: now. Dotted circle: your charge limit. Amber mark: ready by this time.">
+
+In the menu bar, the ring is your battery level and the middle is what charging is doing:
+
+<img src="docs/images/menu-bar.png" alt="Empty ring: on battery. Bolt: charging. Dot: plugged in, not charging. Two bars: paused, too warm.">
+
+<br>
+
+## Install
+
+You build it on your own Mac, which takes about a minute.
+
+**1.** Install Apple's Command Line Tools, if you don't have them. You don't need Xcode.
+
+```bash
+xcode-select --install
+```
+
+**2.** Download, build and open VoltKeeper:
+
+```bash
+git clone https://github.com/cha-afk/VoltKeeper.git
+cd VoltKeeper
+./build.sh install
+```
+
+**3.** Click the ring in the menu bar, then **Set up charge limit…**. macOS asks for your password once, to install [a small helper](docs/how-it-works.md#the-helper).
+
+VoltKeeper opens at login from then on. You can turn that off in **Settings > General**.
+
+<details>
+<summary><b>Will it work on my Mac?</b></summary>
+<br>
+
+| Your Mac | Readings and charts | Charge limit, Ready by, Heat pause |
+|---|---|---|
+| 15-inch MacBook Pro, 2019 | Works | Works |
+| Other Intel MacBooks | Should work, untested | Should work, untested |
+| Apple silicon | Should work, untested | Use macOS's own limit instead |
+
+Apple silicon Macs don't have the battery control these three features use. On macOS 26.4 or later they have a built-in limit in **System Settings > Battery**, and VoltKeeper points you there. The app itself runs natively on both chip types.
+
+</details>
+
+<details>
+<summary><b>Update</b></summary>
+<br>
+
+```bash
+git pull && ./build.sh install
+```
+
+Your settings and history are kept.
+
+</details>
+
+<details>
+<summary><b>Remove</b></summary>
+<br>
+
+1. In **Settings**, next to **Charge limit helper**, click **Remove…**. Do this first: it puts the limit back to 100%, and a limit left behind stays in your Mac.
+2. Quit VoltKeeper and delete it from Applications.
+3. To delete your history too, remove the `VoltKeeper` folder in `~/Library/Application Support`.
+
+</details>
+
+<br>
+
+## Your data stays yours
+
+VoltKeeper never goes online. Your history is a few small files on your Mac, and the battery report leaves out your name and serial number. The helper that sets the limit accepts one thing only: a number from 50 to 100. [See exactly how it works](docs/how-it-works.md), or read the [security note](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

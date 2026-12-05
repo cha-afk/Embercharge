@@ -1,0 +1,6 @@
+.DS_Store
+VoltKeeper.app/
+# Local leftovers: rejected icons, old previews and real battery reports
+icon-options/
+previews/
+*.pdf
