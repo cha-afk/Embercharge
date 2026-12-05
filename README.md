@@ -80,25 +80,30 @@ In the menu bar, the ring is your battery level and the middle is what charging 
 
 ## Install
 
-You build it on your own Mac, which takes about a minute.
+**1.** Download the **Embercharge .dmg** from the [latest release](https://github.com/cha-afk/Embercharge/releases/latest), open it and drag Embercharge into Applications.
 
-**1.** Install Apple's Command Line Tools, if you don't have them. You don't need Xcode.
+**2.** Open Embercharge from Applications. The first time, macOS says it can't check the app, because it isn't signed with a paid Apple developer account yet. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
+
+**3.** Click the ring in the menu bar, then **Set up charge limit…**. macOS asks for your password once, to install [a small helper](docs/how-it-works.md#the-helper).
+
+Embercharge opens at login from then on. You can turn that off in **Settings > General**.
+
+<details>
+<summary><b>Build it yourself instead</b></summary>
+<br>
+
+If you'd rather not run a downloaded app, build it from the source on your own Mac. It takes about two minutes and needs Apple's Command Line Tools, not Xcode.
 
 ```bash
 xcode-select --install
-```
-
-**2.** Download, build and open Embercharge:
-
-```bash
 git clone https://github.com/cha-afk/Embercharge.git
 cd Embercharge
 ./build.sh install
 ```
 
-**3.** Click the ring in the menu bar, then **Set up charge limit…**. macOS asks for your password once, to install [a small helper](docs/how-it-works.md#the-helper).
+`./dmg.sh` packs a built app into the same installer as the release.
 
-Embercharge opens at login from then on. You can turn that off in **Settings > General**.
+</details>
 
 <details>
 <summary><b>Will it work on my Mac?</b></summary>
@@ -118,11 +123,13 @@ Apple silicon Macs don't have the battery control these three features use. On m
 <summary><b>Update</b></summary>
 <br>
 
+Download the newest DMG from [Releases](https://github.com/cha-afk/Embercharge/releases/latest), quit Embercharge, and drag the new one into Applications, replacing the old one. If you built it yourself:
+
 ```bash
 git pull && ./build.sh install
 ```
 
-Your settings and history are kept.
+Your settings and history are kept either way.
 
 </details>
 
