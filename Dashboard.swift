@@ -51,51 +51,185 @@ extension Monitor {
     }
 }
 
+// MARK: - What the battery is doing, and what comes next
+
+/// One line in "Coming up".
+struct PlanStep {
+    let symbol: String, tint: Color, text: String
+    var detail: String? = nil
+}
+
+extension Monitor {
+    var powerName: String { reading.watts < -0.5 ? "Mac uses" : reading.watts > 0.5 ? "Charging at" : "Battery power" }
+
+    /// Two or three words with a colour, for the chip next to a title.
+    var stateChip: (text: String, tint: Color) {
+        let r = reading
+        if heatPaused { return (coldPaused ? "Paused, cold" : "Paused for heat", Palette.warning) }
+        if calibration != nil { return ("Calibrating", Palette.blue) }
+        if !r.pluggedIn { return ("On battery", Palette.soft) }
+        if r.charging { return (full.active || readyTarget != nil ? "Charging to 100%" : "Charging", Palette.amber) }
+        if limiting { return (sailing ? "Drifting" : "Holding at \(Int(limit))%", Palette.green) }
+        return ("Plugged in", Palette.green)
+    }
+
+    /// When the battery gets to `target` at the current charging rate. Charging slows near full, so this is "about".
+    func reaches(_ target: Int, now: Date = Date()) -> Date? {
+        let r = reading
+        guard r.charging, target > r.percent else { return nil }
+        if target >= 100, let m = r.minutes, m > 0 { return now.addingTimeInterval(Double(m) * 60) }
+        guard r.amperage > 50, r.fullMAh > 0 else { return nil }
+        let mAh = Double(target - r.percent) / 100 * Double(r.fullMAh)
+        return now.addingTimeInterval(mAh / Double(r.amperage) * 3600)
+    }
+
+    /// What Embercharge will do next, in plain words, soonest first.
+    func plan(now: Date = Date()) -> [PlanStep] {
+        let r = reading
+        func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+        func ahead(_ d: Date) -> String { "in " + span(max(60, d.timeIntervalSince(now))) }
+        var out: [PlanStep] = []
+        if let c = calibration { out.append(PlanStep(symbol: "gauge.with.needle", tint: Palette.blue, text: calibrationText(c))) }
+        if heatPaused {
+            out.append(PlanStep(symbol: "thermometer.sun.fill", tint: Palette.warning,
+                                text: coldPaused ? "Charging carries on once the battery warms up" : "Charging carries on once the battery cools to \(Int(heatResume)) °C",
+                                detail: String(format: "Now %.0f °C", r.celsius)))
+        }
+        if !r.pluggedIn {
+            if let m = r.minutes, m > 0 {
+                let t = now.addingTimeInterval(Double(m) * 60)
+                out.append(PlanStep(symbol: "battery.25percent", tint: Palette.soft, text: "Runs out around \(clock(t))", detail: ahead(t)))
+            }
+            if limiting { out.append(PlanStep(symbol: "powerplug.fill", tint: Palette.amber, text: "Charges to \(wantedLevel)% when you plug in")) }
+        } else if r.charging && !heatPaused {
+            let target = wantedLevel
+            if let t = reaches(target, now: now) {
+                out.append(PlanStep(symbol: "bolt.fill", tint: Palette.amber, text: "Reaches \(target)% around \(clock(t))", detail: ahead(t)))
+            } else {
+                out.append(PlanStep(symbol: "bolt.fill", tint: Palette.amber, text: "Charging to \(target)%"))
+            }
+            if limiting && !lifted && target < 100 {
+                out.append(PlanStep(symbol: "pause.circle.fill", tint: Palette.green, text: "Then holds there, and the charger runs your Mac"))
+            }
+        } else if limiting && !heatPaused && calibration == nil {
+            out.append(sailing
+                ? PlanStep(symbol: "sailboat.fill", tint: Palette.blue, text: "Drifts down to \(sailLower)%, then charges back to \(Int(limit))%")
+                : PlanStep(symbol: "pause.circle.fill", tint: Palette.green, text: "Holding at \(r.percent)%. The charger runs your Mac directly"))
+        }
+        if limiting, calibration == nil {
+            if let t = readyTarget {
+                out.append(PlanStep(symbol: "alarm.fill", tint: Palette.green, text: "Full to 100% by \(clock(t))", detail: ahead(t)))
+            } else if ready.on {
+                out.append(PlanStep(symbol: "alarm.fill", tint: Palette.green,
+                                    text: String(format: "Charges to 100%% before %02d:%02d on the days you chose", ready.minute / 60, ready.minute % 60)))
+            }
+        }
+        if heatOn && installed && !heatPaused {
+            out.append(PlanStep(symbol: "thermometer.sun.fill", tint: Palette.orange, text: "Pauses charging above \(Int(heatLimit)) °C",
+                                detail: String(format: "Now %.0f °C", r.celsius)))
+        }
+        if calibration == nil, installed, let last = lastCalibration, now.timeIntervalSince(last) >= Calibration.every {
+            out.append(PlanStep(symbol: "gauge.with.needle", tint: Palette.purple, text: "A calibration is due. Start one from Battery health",
+                                detail: "Last " + last.formatted(.dateTime.day().month(.abbreviated))))
+        }
+        if out.isEmpty { out.append(PlanStep(symbol: "checkmark.circle.fill", tint: Palette.green, text: "Nothing to do. Charging as normal")) }
+        return out
+    }
+}
+
 // MARK: - Dashboard window
 
 enum Page: String, CaseIterable {
-    case today = "Today", sessions = "Sessions", sleep = "Sleep", health = "Battery health", details = "Details", mac = "Mac"
+    case today = "Today", health = "Battery health", details = "Details", sessions = "Sessions", sleep = "Sleep", mac = "Mac"
     var symbol: String {
         switch self {
-        case .today: return "clock"
-        case .sessions: return "bolt.slash"
-        case .sleep: return "moon"
-        case .health: return "waveform.path.ecg"
-        case .details: return "list.bullet.rectangle"
+        case .today: return "clock.fill"
+        case .sessions: return "bolt.slash.fill"
+        case .sleep: return "moon.fill"
+        case .health: return "heart.fill"
+        case .details: return "list.bullet.rectangle.fill"
         case .mac: return "laptopcomputer"
         }
     }
+    var tint: Color {
+        switch self {
+        case .today: return Palette.amber
+        case .sessions: return Palette.blue
+        case .sleep: return Palette.purple
+        case .health: return Palette.pink
+        case .details: return Palette.green
+        case .mac: return Palette.orange
+        }
+    }
+    var caption: String {
+        switch self {
+        case .today: return "Your battery right now, and the last 24 hours"
+        case .sessions: return "What each stretch on battery cost"
+        case .sleep: return "Battery lost while your Mac slept"
+        case .health: return "How much charge the battery still holds"
+        case .details: return "The raw figures from the battery and charger"
+        case .mac: return "Memory, storage and your last restart"
+        }
+    }
+    static let groups: [(String, [Page])] = [("Battery", [.today, .health, .details]), ("Usage", [.sessions, .sleep, .mac])]
 }
 
 struct Dashboard: View {
     @ObservedObject var m: Monitor
     @State var page = Page.today
-    static let size = CGSize(width: 900, height: 620)
+    static let size = CGSize(width: 1000, height: 700)
 
     private func row(_ p: Page) -> some View {
-        Button { page = p } label: {
-            HStack(spacing: 8) {
-                Image(systemName: p.symbol).font(.system(size: 13)).frame(width: 20)
-                Text(p.rawValue).font(.system(size: 13, weight: p == page ? .medium : .regular))
+        let on = p == page
+        return Button { page = p } label: {
+            HStack(spacing: 10) {
+                Image(systemName: p.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(p.tint).frame(width: 20)
+                Text(p.rawValue).font(.system(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.soft)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(p == page ? Palette.ink : Palette.soft)
             .padding(.horizontal, 8).frame(height: 32)
-            .background(p == page ? Palette.chosen : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .background(on ? p.tint.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(p == page ? .isSelected : [])
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The limit, always one click away.
+    @ViewBuilder private var limitCard: some View {
+        if m.hardwareLimit >= 0 && m.installed {
+            HStack(spacing: 10) {
+                Badge(symbol: "battery.75percent", tint: Palette.green, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Charge limit").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(m.limiterOn ? "Stops at \(Int(m.limit))%" : "Off, charges to 100%").font(.system(size: 11)).foregroundStyle(Palette.soft)
+                }
+                Spacer(minLength: 4)
+                Toggle("Charge limit", isOn: $m.limiterOn).labelsHidden().toggleStyle(EmberSwitch(width: 30))
+            }
+            .padding(10)
+            .background(Palette.back, in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Page.allCases, id: \.self) { row($0) }
-                Spacer()
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    Badge(symbol: "bolt.fill", tint: Palette.amber, size: 28)
+                    Text("Embercharge").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                }
+                .padding(.horizontal, 6).padding(.bottom, 16)
+                ForEach(Page.groups, id: \.0) { name, pages in
+                    Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
+                        .padding(.horizontal, 8).padding(.top, name == Page.groups[0].0 ? 0 : 16).padding(.bottom, 4)
+                    ForEach(pages, id: \.self) { row($0) }
+                }
+                Spacer(minLength: 16)
+                limitCard.padding(.bottom, 8)
                 Button { Windows.shared.show(.settings) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "gearshape").font(.system(size: 13)).frame(width: 20)
+                    HStack(spacing: 10) {
+                        Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold)).frame(width: 20)
                         Text("Settings").font(.system(size: 13))
                         Spacer(minLength: 0)
                     }
@@ -103,29 +237,40 @@ struct Dashboard: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 12).padding(.top, 52).padding(.bottom, 12)
-            .frame(width: 200)
+            .padding(.horizontal, 12).padding(.top, 48).padding(.bottom, 12)
+            .frame(width: 220)
             .background(Palette.face)
             Rectangle().fill(Palette.hairline).frame(width: 1)
             ScrollView {
-                Group {
-                    switch page {
-                    case .today: TodayPage(m: m)
-                    case .sessions: SessionsPage(m: m)
-                    case .sleep: SleepPage(m: m)
-                    case .health: HealthPage(m: m)
-                    case .details: DetailsPage(m: m)
-                    case .mac: MacPage(m: m)
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .center, spacing: 12) {
+                        Badge(symbol: page.symbol, tint: page.tint, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(page.rawValue).font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                            Text(page.caption).font(.system(size: 12)).foregroundStyle(Palette.soft)
+                        }
+                        Spacer()
+                        StateChip(m: m)
+                    }
+                    Group {
+                        switch page {
+                        case .today: TodayPage(m: m)
+                        case .sessions: SessionsPage(m: m)
+                        case .sleep: SleepPage(m: m)
+                        case .health: HealthPage(m: m)
+                        case .details: DetailsPage(m: m)
+                        case .mac: MacPage(m: m)
+                        }
                     }
                 }
-                .padding(.horizontal, 32).padding(.top, 40).padding(.bottom, 32)
-                .frame(maxWidth: 920, alignment: .topLeading)
+                .padding(.horizontal, 28).padding(.top, 36).padding(.bottom, 28)
+                .frame(maxWidth: 1000, alignment: .topLeading)
                 .frame(maxWidth: .infinity)
             }
             .id(page)
             .background(Palette.back)
         }
-        .frame(minWidth: 840, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+        .frame(minWidth: 900, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity)
         .ignoresSafeArea()
         .tint(Palette.amber)
         .onAppear { m.refresh() }
@@ -179,11 +324,12 @@ struct Headline: View {
 struct Bar: View {
     let share: Double
     var warn = false
+    var tint = Palette.soft
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.face)
-                Capsule().fill(warn ? Palette.warning : Palette.soft).frame(width: max(4, g.size.width * min(1, max(0, share))))
+                Capsule().fill(Palette.area.opacity(0.5))
+                Capsule().fill(warn ? Palette.warning : tint).frame(width: max(4, g.size.width * min(1, max(0, share))))
             }
         }
         .frame(height: 4)
@@ -254,33 +400,169 @@ struct BarsChart: View {
 
 // MARK: - Pages
 
+/// The level as a bar: the fill is now, the tick is the limit, the faint part is where Drift lets it fall to.
+struct LevelBar: View {
+    let percent: Int
+    var limit: Int?, lower: Int?
+    var tint = Palette.amber
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.area.opacity(0.6))
+                if let lower, let limit, lower < limit {
+                    Rectangle().fill(Palette.blue.opacity(0.25))
+                        .frame(width: w * CGFloat(limit - lower) / 100, height: 10).offset(x: w * CGFloat(lower) / 100)
+                }
+                Capsule().fill(tint).frame(width: max(10, w * CGFloat(min(100, percent)) / 100))
+                if let limit {
+                    RoundedRectangle(cornerRadius: 1).fill(Palette.ink).frame(width: 3, height: 18).offset(x: w * CGFloat(limit) / 100 - 1.5)
+                }
+            }
+            .frame(height: 10).frame(maxHeight: .infinity)
+        }
+        .frame(height: 18)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A mode you can switch on and off with one click.
+struct ModePill: View {
+    let symbol: String, title: String, tint: Color
+    @Binding var on: Bool
+    @State private var over = false
+    var body: some View {
+        Button { on.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(on ? tint : Palette.soft)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background {
+                RoundedRectangle(cornerRadius: 13).fill(on ? tint.opacity(0.16) : over ? Palette.chosen : Palette.back)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 13))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { over = $0 }
+        .accessibilityLabel(title).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// How the day was spent, as one bar split three ways.
+struct DayStrip: View {
+    let day: DaySummary
+    var body: some View {
+        let total = max(1, day.charger + day.battery + day.gap)
+        GeometryReader { g in
+            HStack(spacing: 3) {
+                Rectangle().fill(Palette.amber).frame(width: max(0, (g.size.width - 6) * day.charger / total))
+                Rectangle().fill(Palette.ink).frame(width: max(0, (g.size.width - 6) * day.battery / total))
+                Rectangle().fill(Palette.area)
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 10)
+        .accessibilityHidden(true)
+    }
+}
+
+struct Legend: View {
+    let tint: Color, name: String, value: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(tint).frame(width: 8, height: 8)
+            Text(name).foregroundStyle(Palette.soft)
+            Spacer()
+            Text(value).fontWeight(.medium).monospacedDigit().foregroundStyle(Palette.ink)
+        }
+        .font(.system(size: 13)).frame(height: 24)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct TodayPage: View {
     @ObservedObject var m: Monitor
-    var body: some View {
-        let r = m.reading, note = m.note, day = DaySummary(m.samples)
-        HStack(alignment: .top, spacing: 32) {
-            DayDial(samples: m.samples, percent: r.percent, now: Clock.now, limit: m.limiting ? Int(m.limit) : nil,
-                    readyMinute: m.limiting && m.ready.on ? m.ready.minute : nil)
-                .frame(minWidth: 268, maxWidth: 480).layoutPriority(1)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(m.status).font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                Prose(note.text, warn: note.warn).padding(.top, 4)
-                MainAction(m: m).padding(.top, 16)
-                VStack(spacing: 0) {
-                    Line(name: r.watts < -0.5 ? "Using" : r.watts > 0.5 ? "Charging at" : "Battery power", value: String(format: "%.0f W", abs(r.watts)))
-                    Line(name: "Temperature", value: String(format: "%.0f °C", r.celsius), warn: m.heatPaused)
-                }
-                .padding(.top, 20)
-                Divide().padding(.vertical, 12)
-                Heading("Last 24 hours").padding(.bottom, 4)
-                Line(name: "On the charger", value: span(day.charger))
-                Line(name: "On battery", value: span(day.battery))
-                if day.gap >= 60 { Line(name: "Asleep or app closed", value: span(day.gap)) }
-                Divide().padding(.vertical, 12)
-                Heading("Charger").padding(.bottom, 4)
-                Prose(m.chargerText.text, warn: m.chargerText.warn)
+
+    private var control: some View {
+        let r = m.reading, canAct = m.hardwareLimit >= 0 && m.installed
+        return Card(title: "Charge control", symbol: "bolt.fill", tint: Palette.amber, pad: 16) {
+            HStack(spacing: 12) {
+                Text("\(r.percent)%").font(.system(size: 22, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
+                LevelBar(percent: r.percent, limit: m.limiting ? Int(m.limit) : nil, lower: m.sailing ? m.sailLower : nil,
+                         tint: m.heatPaused ? Palette.warning : m.limiting && r.pluggedIn && !r.charging ? Palette.green : Palette.amber)
+                Text(m.limiting ? "Limit \(Int(m.limit))%" : "No limit").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.soft).fixedSize()
             }
-            .frame(minWidth: 252, maxWidth: 340)
+            if canAct {
+                HStack(spacing: 6) {
+                    ModePill(symbol: "sailboat.fill", title: "Drift \(m.sailLower)%", tint: Palette.blue, on: $m.sailOn)
+                    ModePill(symbol: "thermometer.sun.fill", title: "Heat \(Int(m.heatLimit))°", tint: Palette.orange, on: $m.heatOn)
+                    ModePill(symbol: "alarm.fill", title: String(format: "Ready %02d:%02d", m.ready.minute / 60, m.ready.minute % 60), tint: Palette.green, on: $m.ready.on)
+                }
+                .disabled(!m.limiterOn).opacity(m.limiterOn ? 1 : 0.5)
+            }
+            MainAction(m: m)
+        }
+    }
+
+    var body: some View {
+        let r = m.reading, note = m.note, day = DaySummary(m.samples), charger = m.chargerText
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Card(pad: 16) {
+                    VStack(spacing: 12) {
+                        DayDial(samples: m.samples, percent: r.percent, now: Clock.now, limit: m.limiting ? Int(m.limit) : nil,
+                                readyMinute: m.limiting && m.ready.on ? m.ready.minute : nil)
+                            .frame(width: 280, height: 280)
+                        VStack(spacing: 3) {
+                            Text(m.status).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                            Text(note.text).font(.system(size: 12)).foregroundStyle(note.warn ? Palette.warning : Palette.soft)
+                        }
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .frame(width: 330)
+                VStack(spacing: 12) {
+                    control
+                    HStack(spacing: 8) {
+                        StatTile(symbol: "bolt.fill", tint: Palette.blue, value: String(format: "%.0f W", abs(r.watts)), name: m.powerName)
+                        StatTile(symbol: "thermometer.medium", tint: Palette.orange, value: String(format: "%.0f °C", r.celsius), name: "Temperature", warn: m.heatPaused)
+                        StatTile(symbol: "heart.fill", tint: Palette.pink, value: String(format: "%.0f%%", r.health), name: "Health")
+                    }
+                    Card(title: "Charger", symbol: "powerplug.fill", tint: charger.warn ? Palette.warning : Palette.green, pad: 16) {
+                        Prose(charger.text, warn: charger.warn)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 12) {
+                Card(title: "Coming up", symbol: "forward.fill", tint: Palette.purple, pad: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(m.plan().enumerated()), id: \.offset) { _, s in
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: s.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(s.tint).frame(width: 18, height: 18)
+                                Text(s.text).font(.system(size: 13)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 8)
+                                if let d = s.detail { Text(d).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.soft).fixedSize() }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                Card(title: "Last 24 hours", symbol: "clock.fill", tint: Palette.amber, pad: 16) {
+                    DayStrip(day: day).padding(.bottom, 2)
+                    VStack(spacing: 0) {
+                        Legend(tint: Palette.amber, name: "On the charger", value: span(day.charger))
+                        Legend(tint: Palette.ink, name: "On battery", value: span(day.battery))
+                        Legend(tint: Palette.area, name: "Asleep or app closed", value: span(day.gap))
+                    }
+                }
+                .frame(width: 300)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -296,27 +578,27 @@ struct SessionsPage: View {
 
     var body: some View {
         let all = Array(m.tracker.sessions.suffix(20))
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 12) {
             if all.isEmpty {
-                Headline(figure: "No sessions yet", caption: "Recording starts when you unplug the charger")
+                Card(pad: 20) { Headline(figure: "No sessions yet", caption: "Recording starts when you unplug the charger") }
             } else {
                 let i = min(all.count - 1, pointed ?? chosen ?? all.count - 1), s = all[i], c = m.comparison(s)
-                Headline(figure: String(format: "%.0f W", s.watts), caption: (s.open ? "Average since you unplugged" : "Average on " + when(s)) + ". " + c.text, warn: c.warn)
-                BarsChart(items: all.map { .init(value: $0.watts, label: $0.open ? "Now" : $0.start.formatted(.dateTime.day().month(.abbreviated))) },
-                          unit: "watts", line: usual(all[all.count - 1]).map { ($0, String(format: "Usual %.0f W", $0)) }, shown: i, pointed: $pointed, selected: $chosen)
-                    .padding(.top, 20)
-                Divide().padding(.vertical, 20)
-                HStack(alignment: .top, spacing: 40) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Heading("This session").padding(.bottom, 4)
-                        Line(name: "Time in use", value: span(s.awake))
-                        Line(name: "Battery used", value: "\(s.drop)%")
-                        Line(name: "Level", value: "\(s.from)% to \(s.to)%")
-                        if s.awake >= 600, s.drop >= 3 { Line(name: "A full charge would last", value: span(s.awake / Double(s.drop) * 100)) }
+                Card(pad: 20) {
+                    Headline(figure: String(format: "%.0f W", s.watts), caption: (s.open ? "Average since you unplugged" : "Average on " + when(s)) + ". " + c.text, warn: c.warn)
+                    BarsChart(items: all.map { .init(value: $0.watts, label: $0.open ? "Now" : $0.start.formatted(.dateTime.day().month(.abbreviated))) },
+                              unit: "watts", line: usual(all[all.count - 1]).map { ($0, String(format: "Usual %.0f W", $0)) }, shown: i, pointed: $pointed, selected: $chosen)
+                        .padding(.top, 6)
+                }
+                HStack(alignment: .top, spacing: 12) {
+                    Card(title: "This session", symbol: "timer", tint: Palette.blue, pad: 16) {
+                        VStack(spacing: 0) {
+                            Line(name: "Time in use", value: span(s.awake))
+                            Line(name: "Battery used", value: "\(s.drop)%")
+                            Line(name: "Level", value: "\(s.from)% to \(s.to)%")
+                            if s.awake >= 600, s.drop >= 3 { Line(name: "A full charge would last", value: span(s.awake / Double(s.drop) * 100)) }
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Heading("Busiest apps")
+                    Card(title: "Busiest apps", symbol: "square.stack.3d.up.fill", tint: Palette.purple, pad: 16) {
                         let apps = s.busiest(5)
                         if apps.isEmpty { Prose("Nothing recorded for this session.") }
                         ForEach(apps, id: \.name) { a in
@@ -327,13 +609,13 @@ struct SessionsPage: View {
                                     Text("\(a.share)%").monospacedDigit().foregroundStyle(Palette.soft)
                                 }
                                 .font(.system(size: 13))
-                                Bar(share: Double(a.share) / 100)
+                                Bar(share: Double(a.share) / 100, tint: Palette.purple)
                             }
                         }
                         if !apps.isEmpty { Text("Share of processor time").font(.system(size: 12)).foregroundStyle(Palette.muted) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -352,23 +634,27 @@ struct SleepPage: View {
 
     var body: some View {
         let all = Array(m.sleeps.filter { $0.verdict != .charger }.suffix(20))
-        VStack(alignment: .leading, spacing: 0) {
-            if all.isEmpty {
-                Headline(figure: "No sleeps yet", caption: "Let your Mac sleep unplugged for 30 minutes or more, with Embercharge running")
-            } else {
-                let i = min(all.count - 1, pointed ?? chosen ?? all.count - 1), s = all[i], high = s.verdict == .high || s.verdict == .raised
-                Headline(figure: "\(s.drop)%", caption: "Lost in \(span(s.end.timeIntervalSince(s.start))), until "
-                         + s.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
-                BarsChart(items: all.map { .init(value: $0.perHour, label: $0.end.formatted(.dateTime.day().month(.abbreviated))) },
-                          unit: "percent an hour", line: (0.7, "Normal is under 0.7% an hour"), shown: i, pointed: $pointed, selected: $chosen)
-                    .padding(.top, 20)
-                Prose(s.explanation, warn: high).padding(.top, 16)
+        VStack(spacing: 12) {
+            Card(pad: 20) {
+                if all.isEmpty {
+                    Headline(figure: "No sleeps yet", caption: "Let your Mac sleep unplugged for 30 minutes or more, with Embercharge running")
+                } else {
+                    let i = min(all.count - 1, pointed ?? chosen ?? all.count - 1), s = all[i], high = s.verdict == .high || s.verdict == .raised
+                    Headline(figure: "\(s.drop)%", caption: "Lost in \(span(s.end.timeIntervalSince(s.start))), until "
+                             + s.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                    BarsChart(items: all.map { .init(value: $0.perHour, label: $0.end.formatted(.dateTime.day().month(.abbreviated))) },
+                              unit: "percent an hour", line: (0.7, "Normal is under 0.7% an hour"), shown: i, pointed: $pointed, selected: $chosen)
+                        .padding(.top, 6)
+                    Prose(s.explanation, warn: high)
+                }
             }
-            Divide().padding(.vertical, 20)
-            Heading("Keeping your Mac awake now").padding(.bottom, 4)
-            if m.awake.isEmpty { Prose("Nothing. Your Mac can sleep normally.") }
-            ForEach(m.awake.prefix(6)) { a in
-                Line(name: a.name + (a.screen ? ", screen too" : ""), value: span(Date().timeIntervalSince(a.since)))
+            Card(title: "Keeping your Mac awake now", symbol: "eye.fill", tint: Palette.orange, pad: 16) {
+                if m.awake.isEmpty { Prose("Nothing. Your Mac can sleep normally.") }
+                VStack(spacing: 0) {
+                    ForEach(m.awake.prefix(6)) { a in
+                        Line(name: a.name + (a.screen ? ", screen too" : ""), value: span(Date().timeIntervalSince(a.since)))
+                    }
+                }
             }
         }
     }
@@ -381,77 +667,85 @@ struct HealthPage: View {
     var body: some View {
         let r = m.reading, design = Double(max(1, r.designMAh)), days = m.healthDays
         func capacity(_ d: HealthDay) -> Double { d.fullMAh / design * 100 }
-        return VStack(alignment: .leading, spacing: 0) {
-            if let p = pointed {
-                Headline(figure: String(format: "%.1f%%", capacity(p)), caption: p.date.formatted(date: .abbreviated, time: .omitted) + ", \(p.cycles) cycles")
-            } else {
-                Headline(figure: String(format: "%.0f%%", r.health), caption: "Of the charge it held when new")
-            }
-            if days.count < 2 {
-                Prose("Recording has started. The chart appears tomorrow, and a real trend takes a few weeks.")
-                    .frame(maxWidth: .infinity, minHeight: 160).background(Palette.face, in: RoundedRectangle(cornerRadius: 12)).padding(.top, 20)
-            } else {
-                let low = max(0, ((days.map(capacity).min() ?? 80) - 3).rounded(.down) / 10).rounded(.down) * 10
-                Chart {
-                    ForEach(days) { d in
-                        LineMark(x: .value("Day", d.date), y: .value("Capacity", capacity(d))).foregroundStyle(Palette.amber)
-                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    }
-                    if let p = pointed {
-                        RuleMark(x: .value("Day", p.date)).foregroundStyle(Palette.muted).lineStyle(StrokeStyle(lineWidth: 1))
-                        PointMark(x: .value("Day", p.date), y: .value("Capacity", capacity(p))).foregroundStyle(Palette.ink).symbolSize(64)
-                    }
+        return VStack(spacing: 12) {
+            Card(pad: 20) {
+                if let p = pointed {
+                    Headline(figure: String(format: "%.1f%%", capacity(p)), caption: p.date.formatted(date: .abbreviated, time: .omitted) + ", \(p.cycles) cycles")
+                } else {
+                    Headline(figure: String(format: "%.0f%%", r.health), caption: "Of the charge it held when new")
                 }
-                .chartYScale(domain: low...100)
-                .chartXScale(range: .plotDimension(endPadding: 24))
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 5)) { _ in
-                        AxisValueLabel(collisionResolution: .greedy).font(.system(size: 11)).foregroundStyle(Palette.soft)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
-                        AxisGridLine().foregroundStyle(Palette.hairline)
-                        AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(d))%").font(.system(size: 11)).foregroundStyle(Palette.soft) } }
-                    }
-                }
-                .chartOverlay { proxy in
-                    GeometryReader { g in
-                        Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
-                            guard case .active(let p) = phase, let f = proxy.plotFrame, let t: Date = proxy.value(atX: p.x - g[f].minX) else { pointed = nil; return }
-                            pointed = days.min { abs($0.date.timeIntervalSince(t)) < abs($1.date.timeIntervalSince(t)) }
+                if days.count < 2 {
+                    Prose("Recording has started. The chart appears tomorrow, and a real trend takes a few weeks.")
+                        .frame(maxWidth: .infinity, minHeight: 140).background(Palette.back, in: RoundedRectangle(cornerRadius: 10))
+                } else {
+                    let low = max(0, ((days.map(capacity).min() ?? 80) - 3).rounded(.down) / 10).rounded(.down) * 10
+                    Chart {
+                        ForEach(days) { d in
+                            AreaMark(x: .value("Day", d.date), yStart: .value("Base", low), yEnd: .value("Capacity", capacity(d)))
+                                .foregroundStyle(LinearGradient(colors: [Palette.pink.opacity(0.25), Palette.pink.opacity(0)], startPoint: .top, endPoint: .bottom))
+                            LineMark(x: .value("Day", d.date), y: .value("Capacity", capacity(d))).foregroundStyle(Palette.pink)
+                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        }
+                        if let p = pointed {
+                            RuleMark(x: .value("Day", p.date)).foregroundStyle(Palette.muted).lineStyle(StrokeStyle(lineWidth: 1))
+                            PointMark(x: .value("Day", p.date), y: .value("Capacity", capacity(p))).foregroundStyle(Palette.ink).symbolSize(64)
                         }
                     }
-                }
-                .frame(height: 220).padding(.top, 20)
-            }
-            Divide().padding(.vertical, 20)
-            HStack(alignment: .top, spacing: 40) {
-                VStack(spacing: 0) {
-                    Line(name: "Full charge now", value: "\(r.fullMAh) mAh")
-                    Line(name: "When new", value: "\(r.designMAh) mAh")
-                    Line(name: "Charge cycles", value: "\(r.cycles)" + (r.ratedCycles.map { " of \($0)" } ?? ""))
-                    if days.count >= 2, let a = days.first, let b = days.last {
-                        Line(name: "Since " + a.date.formatted(.dateTime.day().month(.abbreviated)), value: String(format: "%+.1f points", capacity(b) - capacity(a)))
+                    .chartYScale(domain: low...100)
+                    .chartXScale(range: .plotDimension(endPadding: 24))
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                            AxisValueLabel(collisionResolution: .greedy).font(.system(size: 11)).foregroundStyle(Palette.soft)
+                        }
                     }
+                    .chartYAxis {
+                        AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
+                            AxisGridLine().foregroundStyle(Palette.hairline)
+                            AxisValueLabel { if let d = v.as(Double.self) { Text("\(Int(d))%").font(.system(size: 11)).foregroundStyle(Palette.soft) } }
+                        }
+                    }
+                    .chartOverlay { proxy in
+                        GeometryReader { g in
+                            Rectangle().fill(.clear).contentShape(Rectangle()).onContinuousHover { phase in
+                                guard case .active(let p) = phase, let f = proxy.plotFrame, let t: Date = proxy.value(atX: p.x - g[f].minX) else { pointed = nil; return }
+                                pointed = days.min { abs($0.date.timeIntervalSince(t)) < abs($1.date.timeIntervalSince(t)) }
+                            }
+                        }
+                    }
+                    .frame(height: 200).padding(.top, 6)
                 }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 12) {
+            }
+            HStack(alignment: .top, spacing: 12) {
+                Card(title: "Capacity", symbol: "battery.100percent", tint: Palette.green, pad: 16) {
+                    VStack(spacing: 0) {
+                        Line(name: "Full charge now", value: "\(r.fullMAh) mAh")
+                        Line(name: "When new", value: "\(r.designMAh) mAh")
+                        Line(name: "Charge cycles", value: "\(r.cycles)" + (r.ratedCycles.map { " of \($0)" } ?? ""))
+                        if days.count >= 2, let a = days.first, let b = days.last {
+                            Line(name: "Since " + a.date.formatted(.dateTime.day().month(.abbreviated)), value: String(format: "%+.1f points", capacity(b) - capacity(a)))
+                        }
+                    }
                     Prose("Small ups and downs are normal. macOS re-measures the battery as you use it.")
-                    Button("Save battery report…") { m.saveReport() }
-                    Prose("A one-page PDF to share, without your name or serial number.")
-                    if let e = m.reportError { Prose(e, warn: true) }
-                    if let c = m.calibration {
-                        Button("Stop calibrating") { m.calibration = nil }
-                        Prose(m.calibrationText(c) + ".")
-                    } else {
-                        Button("Calibrate battery") { m.startCalibration() }
-                        Prose("Fills it, holds it full for an hour, then you run it down to \(Calibration.low)% on battery. Once a month keeps the percentage accurate."
-                              + (m.lastCalibration.map { " Last done " + $0.formatted(date: .abbreviated, time: .omitted) + "." } ?? ""))
+                }
+                VStack(spacing: 12) {
+                    Card(title: "Calibration", symbol: "gauge.with.needle", tint: Palette.blue, pad: 16) {
+                        if let c = m.calibration {
+                            Prose(m.calibrationText(c) + ".")
+                            Button("Stop calibrating") { m.calibration = nil }.buttonStyle(SmallButton())
+                        } else {
+                            Prose("Fills it, holds it full for an hour, then you run it down to \(Calibration.low)% on battery. Once a month keeps the percentage accurate."
+                                  + (m.lastCalibration.map { " Last done " + $0.formatted(date: .abbreviated, time: .omitted) + "." } ?? ""))
+                            Button("Calibrate battery") { m.startCalibration() }.buttonStyle(SmallButton())
+                        }
+                    }
+                    Card(title: "Battery report", symbol: "doc.text.fill", tint: Palette.purple, pad: 16) {
+                        Prose("A one-page PDF to share when you sell your Mac, without your name or serial number.")
+                        Button("Save battery report…") { m.saveReport() }.buttonStyle(SmallButton())
+                        if let e = m.reportError { Prose(e, warn: true) }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -464,61 +758,67 @@ struct DetailsPage: View {
     var body: some View {
         let r = m.reading, a = r.adapter
         let flow = r.amperage > 0 ? "Into the battery" : r.amperage < 0 ? "Out of the battery" : "Nothing in or out"
-        VStack(alignment: .leading, spacing: 0) {
-            Headline(figure: String(format: "%+.1f W", r.watts), caption: r.pluggedIn && r.watts < -1
-                     ? "Plugged in, but the Mac is using the battery too" : flow, warn: r.pluggedIn && r.watts < -1)
-            Divide().padding(.vertical, 20)
-            HStack(alignment: .top, spacing: 40) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Heading("Battery").padding(.bottom, 8)
-                    Line(name: "Voltage", value: volts(r.voltage))
-                    Line(name: "Current", value: "\(r.amperage) mA")
-                    Line(name: "Charge now", value: "\(r.nowMAh) mAh")
-                    Line(name: "Full charge", value: "\(r.fullMAh) mAh")
-                    Line(name: "When new", value: "\(r.designMAh) mAh")
-                    Line(name: "Temperature", value: String(format: "%.1f °C", r.celsius))
-                    Line(name: "Charge cycles", value: "\(r.cycles)" + (r.ratedCycles.map { " of \($0)" } ?? ""))
-                    if let made = r.made {
-                        Line(name: "Made", value: made.formatted(.dateTime.month(.wide).year()))
+        VStack(spacing: 12) {
+            Card(pad: 20) {
+                Headline(figure: String(format: "%+.1f W", r.watts), caption: r.pluggedIn && r.watts < -1
+                         ? "Plugged in, but the Mac is using the battery too" : flow, warn: r.pluggedIn && r.watts < -1)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                Card(title: "Battery", symbol: "battery.75percent", tint: Palette.green, pad: 16) {
+                    VStack(spacing: 0) {
+                        Line(name: "Voltage", value: volts(r.voltage))
+                        Line(name: "Current", value: "\(r.amperage) mA")
+                        Line(name: "Charge now", value: "\(r.nowMAh) mAh")
+                        Line(name: "Full charge", value: "\(r.fullMAh) mAh")
+                        Line(name: "When new", value: "\(r.designMAh) mAh")
+                        Line(name: "Temperature", value: String(format: "%.1f °C", r.celsius))
+                        Line(name: "Charge cycles", value: "\(r.cycles)" + (r.ratedCycles.map { " of \($0)" } ?? ""))
+                        if let made = r.made { Line(name: "Made", value: made.formatted(.dateTime.month(.wide).year())) }
+                    }
+                }
+                VStack(spacing: 12) {
+                    Card(title: "Charger", symbol: "powerplug.fill", tint: Palette.amber, pad: 16) {
+                        if r.pluggedIn {
+                            VStack(spacing: 0) {
+                                if let name = a?.name { Line(name: "Name", value: name) }
+                                Line(name: "Rated power", value: a?.watts.map { "\($0) W" } ?? "Not reported")
+                                if let v = a?.millivolts { Line(name: "Voltage", value: volts(v)) }
+                                if let c = a?.milliamps { Line(name: "Current", value: String(format: "%.2f A", Double(c) / 1000)) }
+                                Line(name: "Charging", value: r.charging ? "Yes" : "No")
+                            }
+                            Prose(m.chargerText.text, warn: m.chargerText.warn)
+                        } else {
+                            Prose("Plug in a charger to see what it delivers.")
+                        }
                     }
                     if !r.cells.isEmpty {
-                        Heading("Cells").padding(.top, 20).padding(.bottom, 8)
-                        ForEach(Array(r.cells.enumerated()), id: \.offset) { i, mv in Line(name: "Cell \(i + 1)", value: volts(mv)) }
                         let spread = (r.cells.max() ?? 0) - (r.cells.min() ?? 0)
-                        Line(name: "Difference", value: "\(spread) mV", warn: spread > 100)
-                        Prose(spread > 100 ? "The cells are out of balance, which can be a sign of wear." : "The cells are well balanced.").padding(.top, 8)
+                        Card(title: "Cells", symbol: "square.grid.3x1.below.line.grid.1x2.fill", tint: spread > 100 ? Palette.warning : Palette.blue, pad: 16) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(r.cells.enumerated()), id: \.offset) { i, mv in Line(name: "Cell \(i + 1)", value: volts(mv)) }
+                                Line(name: "Difference", value: "\(spread) mV", warn: spread > 100)
+                            }
+                            Prose(spread > 100 ? "The cells are out of balance, which can be a sign of wear." : "The cells are well balanced.")
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 0) {
-                    Heading("Charger").padding(.bottom, 8)
-                    if r.pluggedIn {
-                        if let name = a?.name { Line(name: "Name", value: name) }
-                        Line(name: "Rated power", value: a?.watts.map { "\($0) W" } ?? "Not reported")
-                        if let v = a?.millivolts { Line(name: "Voltage", value: volts(v)) }
-                        if let c = a?.milliamps { Line(name: "Current", value: String(format: "%.2f A", Double(c) / 1000)) }
-                        Line(name: "Charging", value: r.charging ? "Yes" : "No")
-                        Prose(m.chargerText.text, warn: m.chargerText.warn).padding(.top, 12)
-                    } else {
-                        Prose("Plug in a charger to see what it delivers.")
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
 struct MacPage: View {
     @ObservedObject var m: Monitor
-    private func block(_ name: String, _ value: String, _ share: Double?, _ text: String, warn: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Heading(name)
+    private func block(_ symbol: String, _ tint: Color, _ name: String, _ value: String, _ share: Double?, _ text: String, warn: Bool) -> some View {
+        Card(pad: 16) {
+            HStack(spacing: 8) {
+                Badge(symbol: symbol, tint: warn ? Palette.warning : tint, size: 22)
+                Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
-                Text(value).font(.system(size: 15, weight: .medium)).monospacedDigit().foregroundStyle(warn ? Palette.warning : Palette.ink)
+                Text(value).font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(warn ? Palette.warning : Palette.ink)
             }
-            if let share { Bar(share: share, warn: warn) }
+            if let share { Bar(share: share, warn: warn, tint: tint) }
             Prose(text)
         }
         .accessibilityElement(children: .combine)
@@ -526,21 +826,26 @@ struct MacPage: View {
     var body: some View {
         let h = m.mac, due = h.daysUp >= MacHealth.restartAfterDays, tight = h.memoryFree < 15, swapping = h.swapMB > 4096
         let issues = [due, tight, swapping, h.storageLow].filter { $0 }.count
-        VStack(alignment: .leading, spacing: 0) {
-            Headline(figure: issues == 0 ? "All good" : issues == 1 ? "1 thing to look at" : "\(issues) things to look at", caption: "Checked just now")
-            Divide().padding(.vertical, 20)
-            block("Memory in use", "\(100 - h.memoryFree)%", Double(100 - h.memoryFree) / 100,
-                  tight ? "Memory is tight. Try quitting apps you aren't using." : "\(h.memoryFree)% is free for your apps.", warn: tight)
-            Divide().padding(.vertical, 20)
-            block("Memory moved to disk", h.swapMB < 1 ? "None" : String(format: "%.0f MB", h.swapMB), nil,
-                  swapping ? "Your Mac is using storage as memory, which is slower. A restart clears it." : "A small amount is normal.", warn: swapping)
-            Divide().padding(.vertical, 20)
-            block("Storage", h.storageFree.formatted(.byteCount(style: .file)) + " free",
-                  h.storageTotal > 0 ? 1 - Double(h.storageFree) / Double(h.storageTotal) : nil,
-                  h.storageLow ? "Nearly full, which can slow your Mac down." : "Of \(h.storageTotal.formatted(.byteCount(style: .file))) in total.", warn: h.storageLow)
-            Divide().padding(.vertical, 20)
-            block("Last restart", h.daysUp == 0 ? "Less than a day ago" : h.daysUp == 1 ? "1 day ago" : "\(h.daysUp) days ago", nil,
-                  due ? "Your Mac is due for a restart." : "A restart every \(MacHealth.restartAfterDays) days or so keeps things quick.", warn: due)
+        VStack(spacing: 12) {
+            Card(pad: 20) {
+                Headline(figure: issues == 0 ? "All good" : issues == 1 ? "1 thing to look at" : "\(issues) things to look at", caption: "Checked just now")
+            }
+            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    block("memorychip.fill", Palette.blue, "Memory in use", "\(100 - h.memoryFree)%", Double(100 - h.memoryFree) / 100,
+                          tight ? "Memory is tight. Try quitting apps you aren't using." : "\(h.memoryFree)% is free for your apps.", warn: tight)
+                    block("arrow.left.arrow.right", Palette.purple, "Memory moved to disk", h.swapMB < 1 ? "None" : String(format: "%.0f MB", h.swapMB), nil,
+                          swapping ? "Your Mac is using storage as memory, which is slower. A restart clears it." : "A small amount is normal.", warn: swapping)
+                }
+                GridRow {
+                    block("internaldrive.fill", Palette.green, "Storage", h.storageFree.formatted(.byteCount(style: .file)) + " free",
+                          h.storageTotal > 0 ? 1 - Double(h.storageFree) / Double(h.storageTotal) : nil,
+                          h.storageLow ? "Nearly full, which can slow your Mac down." : "Of \(h.storageTotal.formatted(.byteCount(style: .file))) in total.", warn: h.storageLow)
+                    block("arrow.clockwise", Palette.orange, "Last restart", h.daysUp == 0 ? "Less than a day ago" : h.daysUp == 1 ? "1 day ago" : "\(h.daysUp) days ago", nil,
+                          due ? "Your Mac is due for a restart." : "A restart every \(MacHealth.restartAfterDays) days or so keeps things quick.", warn: due)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

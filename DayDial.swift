@@ -19,6 +19,12 @@ enum Palette {
     static let muted = pair(0x737373, 0x85858B)
     static let amber = pair(0xA86200, 0xE9A23B)
     static let warning = pair(0xB4412C, 0xF0876F)
+    // Tints for the panel's badges and states, toned to sit next to the amber.
+    static let blue = pair(0x2F6FD6, 0x5B9BF0)
+    static let green = pair(0x2E8540, 0x5BC274)
+    static let orange = pair(0xC2560F, 0xF08A4B)
+    static let pink = pair(0xC23A5B, 0xF0708E)
+    static let purple = pair(0x7A4FC4, 0xA987EE)
 }
 
 // MARK: - The day, as pieces of a 24-hour dial
@@ -167,7 +173,7 @@ struct DayDial: View {
                 VStack(spacing: 0) {
                     // Kept inside the empty middle, so it never runs into the fill or the dot for "now".
                     Text("\(pointed?.percent ?? percent)%").font(.system(size: 26 * max(1, size / 268), weight: .medium)).monospacedDigit().foregroundStyle(Palette.ink)
-                        .lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: size * 0.28)
+                        .lineLimit(1).minimumScaleFactor(0.3).frame(maxWidth: size * 0.3)
                     if let pointed {
                         Text(pointed.time.formatted(date: .omitted, time: .shortened)).font(.system(size: 11 * min(1.2, max(1, size / 268)))).foregroundStyle(Palette.soft)
                     }
@@ -280,44 +286,208 @@ struct MainAction: View {
     var body: some View { button.buttonStyle(MainButton()) }
 }
 
+struct SmallButton: ButtonStyle {
+    @State private var over = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.ink)
+            .padding(.horizontal, 12).frame(minHeight: 28)
+            .background(configuration.isPressed ? Palette.area : over ? Palette.chosen.opacity(0.7) : Palette.chosen, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
+    }
+}
+
+/// A newer version is out. Download opens the release page; nothing is installed by itself.
+struct UpdateNotice: View {
+    let release: UpdateCheck.Release
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill").font(.system(size: 18)).foregroundStyle(Palette.amber)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Version \(release.version) is out").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
+                Text("You have \(UpdateCheck.current)").font(.system(size: 12)).foregroundStyle(Palette.soft)
+            }
+            .lineLimit(1).fixedSize().layoutPriority(1)
+            Spacer(minLength: 8)
+            Button("Download") { NSWorkspace.shared.open(release.page) }.buttonStyle(SmallButton()).fixedSize()
+        }
+        .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
+        .background(Palette.face, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A small coloured square with a symbol, used for the tiles and rows in the panel.
+struct Badge: View {
+    let symbol: String, tint: Color
+    var size: CGFloat = 26
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: size * 0.3))
+    }
+}
+
+/// One card in the panel: a soft surface with rounded corners.
+struct Card<Content: View>: View {
+    var title: String? = nil, symbol: String? = nil, tint: Color = Palette.amber, pad: CGFloat = 12
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: pad < 16 ? 10 : 14) {
+            if let title {
+                HStack(spacing: 8) {
+                    if let symbol { Badge(symbol: symbol, tint: tint, size: 22) }
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                }
+            }
+            content
+        }
+        .padding(pad)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.face, in: RoundedRectangle(cornerRadius: pad < 16 ? 12 : 14))
+    }
+}
+
+/// A figure with a coloured badge above it, in a row of three.
+struct StatTile: View {
+    let symbol: String, tint: Color, value: String, name: String
+    var warn = false
+    var body: some View {
+        VStack(spacing: 6) {
+            Badge(symbol: symbol, tint: warn ? Palette.warning : tint)
+            Text(value).font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(warn ? Palette.warning : Palette.ink)
+            Text(name).font(.system(size: 11)).foregroundStyle(Palette.soft).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 10)
+        .background(Palette.face, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small coloured label for what the battery is doing.
+struct StateChip: View {
+    @ObservedObject var m: Monitor
+    var body: some View {
+        let c = m.stateChip
+        Text(c.text).font(.system(size: 11, weight: .semibold)).foregroundStyle(c.tint)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(c.tint.opacity(0.14), in: Capsule())
+    }
+}
+
+/// An amber on/off switch that looks the same in every window, active or not.
+struct EmberSwitch: ToggleStyle {
+    var width: CGFloat = 34
+    func makeBody(configuration: Configuration) -> some View {
+        let h = width * 0.59
+        Button { withAnimation(.easeOut(duration: 0.15)) { configuration.isOn.toggle() } } label: {
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule().fill(configuration.isOn ? Palette.amber : Palette.area)
+                Circle().fill(.white).shadow(color: .black.opacity(0.25), radius: 1, y: 0.5).padding(2)
+            }
+            .frame(width: width, height: h)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// A button in the quick actions row: a symbol over a short word.
+struct ActionButton: ButtonStyle {
+    var on = false
+    @State private var over = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 12, weight: .medium))
+            .foregroundStyle(on ? Palette.amber : Palette.ink)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(configuration.isPressed ? Palette.area : on ? Palette.amber.opacity(0.16) : over ? Palette.chosen : Palette.back,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Palette.amber.opacity(0.5) : Palette.hairline, lineWidth: 1))
+            .contentShape(Rectangle())
+            .onHover { over = $0 }
+    }
+}
+
 struct MainPanel: View {
     @ObservedObject var m: Monitor
 
-    private func figure(_ name: String, _ value: String, warn: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.system(size: 12)).foregroundStyle(Palette.soft)
-            Text(value).font(.system(size: 15, weight: .medium)).monospacedDigit().foregroundStyle(warn ? Palette.warning : Palette.ink)
+    private func action(_ symbol: String, _ title: String, on: Bool = false, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 4) { Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(height: 18); Text(title).lineLimit(1) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(ActionButton(on: on))
+    }
+
+    private func mode(_ symbol: String, _ tint: Color, _ title: String, _ detail: String, _ on: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            Badge(symbol: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
+                Text(detail).font(.system(size: 11)).foregroundStyle(Palette.soft).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Toggle(title, isOn: on).labelsHidden().toggleStyle(EmberSwitch())
+        }
+    }
+
+    private var readyText: String {
+        String(format: "Full by %02d:%02d on chosen days", m.ready.minute / 60, m.ready.minute % 60)
     }
 
     var body: some View {
         let r = m.reading, note = m.note
-        VStack(alignment: .leading, spacing: 0) {
-            DayDial(samples: m.samples, percent: r.percent, now: Clock.now, limit: m.limiting ? Int(m.limit) : nil,
-                    readyMinute: m.limiting && m.ready.on ? m.ready.minute : nil)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(m.status).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.ink)
-                Text(note.text).font(.system(size: 13)).foregroundStyle(note.warn ? Palette.warning : Palette.soft)
+        let canAct = m.hardwareLimit >= 0 && m.installed
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Embercharge").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                Spacer()
+                StateChip(m: m)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 12)
-            Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 16)
-            HStack(spacing: 12) {
-                figure(r.watts < -0.5 ? "Using" : r.watts > 0.5 ? "Charging at" : "Battery power", String(format: "%.0f W", abs(r.watts)))
-                figure("Temperature", String(format: "%.0f °C", r.celsius), warn: m.heatPaused)
-                figure("Health", String(format: "%.0f%%", r.health))
-            }
-            MainAction(m: m).padding(.top, 16)
-            if let a = m.available {
-                HStack {
-                    Text("Embercharge \(a.version) is available").font(.system(size: 12)).foregroundStyle(Palette.soft)
-                    Spacer()
-                    Button("Download") { NSWorkspace.shared.open(a.page) }.buttonStyle(QuietButton()).padding(.trailing, -8)
+            VStack(spacing: 10) {
+                DayDial(samples: m.samples, percent: r.percent, now: Clock.now, limit: m.limiting ? Int(m.limit) : nil,
+                        readyMinute: m.limiting && m.ready.on ? m.ready.minute : nil)
+                    .frame(width: 224, height: 224)   // a fixed size, so new lines below never squeeze it
+                VStack(spacing: 3) {
+                    Text(m.status).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.ink)
+                    Text(note.text).font(.system(size: 12)).foregroundStyle(note.warn ? Palette.warning : Palette.soft)
                 }
-                .padding(.top, 8)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                StatTile(symbol: "bolt.fill", tint: Palette.blue, value: String(format: "%.0f W", abs(r.watts)), name: m.powerName)
+                StatTile(symbol: "thermometer.medium", tint: Palette.orange, value: String(format: "%.0f °C", r.celsius), name: "Temperature", warn: m.heatPaused)
+                StatTile(symbol: "heart.fill", tint: Palette.pink, value: String(format: "%.0f%%", r.health), name: "Health")
+            }
+            if canAct {
+                Card(title: "Quick actions", symbol: "bolt.fill", tint: Palette.amber) {
+                    HStack(spacing: 6) {
+                        if m.full.active {
+                            action("arrow.uturn.down", "Back to \(Int(m.limit))%", on: true) { m.full.active = false }
+                        } else {
+                            action("arrow.up.to.line", "Charge full") { if !m.limiterOn { m.limiterOn = true }; m.full.start() }
+                        }
+                        action(m.limiterOn ? "pause.fill" : "play.fill", m.limiterOn ? "Limit off" : "Limit on") { m.limiterOn.toggle() }
+                        action("gauge.with.needle", m.calibration != nil ? "Stop" : "Calibrate", on: m.calibration != nil) {
+                            if m.calibration != nil { m.calibration = nil } else { m.startCalibration() }
+                        }
+                    }
+                }
+                Card(title: "Charging modes", symbol: "slider.horizontal.3", tint: Palette.purple) {
+                    VStack(spacing: 10) {
+                        mode("sailboat.fill", Palette.blue, "Drift", "Charge again at \(m.sailLower)%", $m.sailOn)
+                        mode("thermometer.sun.fill", Palette.orange, "Heat pause", "Pause charging above \(Int(m.heatLimit)) °C", $m.heatOn)
+                        mode("alarm.fill", Palette.green, "Ready by", readyText, $m.ready.on)
+                    }
+                    .disabled(!m.limiterOn)
+                    .opacity(m.limiterOn ? 1 : 0.5)
+                }
+            } else {
+                MainAction(m: m)
+            }
+            if let a = m.available { UpdateNotice(release: a) }
             HStack(spacing: 4) {
                 Button("Dashboard") { Windows.shared.show(.dashboard) }
                 Button("Settings") { Windows.shared.show(.settings) }
@@ -325,10 +495,11 @@ struct MainPanel: View {
                 Button("Quit") { NSApp.terminate(nil) }
             }
             .buttonStyle(QuietButton())
-            .padding(.horizontal, -8).padding(.top, 8)
+            .padding(.horizontal, -8)
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
-        .frame(width: 300)
+        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
+        .frame(width: 320)
+        .fixedSize(horizontal: false, vertical: true)   // the window grows to fit, instead of squeezing the content
         .background(Palette.back)
         .onAppear { m.refresh() }
     }

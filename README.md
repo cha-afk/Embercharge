@@ -1,16 +1,26 @@
-<a href="#install"><img src="docs/images/hero.jpg" alt="Embercharge: your battery's whole day, on one dial. Stop charging where you choose. See where the rest went."></a>
+<a href="#install"><img src="docs/images/hero.jpg" alt="Embercharge: your battery's whole day, on one dial. Stop charging where you choose. See where it went, and what comes next."></a>
 
 <div align="center">
 
 # Embercharge
 
-**The menu bar battery app for Intel MacBooks**
+**The free menu bar battery app for Intel MacBooks.**<br>
+Set a charge limit, see what your battery will do next, and find out where the charge went.
+
+[![Latest release](https://img.shields.io/github/v/release/cha-afk/Embercharge?color=e9a23b&label=release)](https://github.com/cha-afk/Embercharge/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/cha-afk/Embercharge/total?color=5b9bf0)](https://github.com/cha-afk/Embercharge/releases)
+[![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-5bc274)](#will-it-work-on-my-mac)
+[![MIT license](https://img.shields.io/badge/license-MIT-a987ee)](LICENSE)
 
 [Features](#features) &nbsp;·&nbsp; [Read the dial](#read-the-dial) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [User guide](docs/guide.md) &nbsp;·&nbsp; [How it works](docs/how-it-works.md)
 
-<sub>macOS 14 or later &nbsp;·&nbsp; No account &nbsp;·&nbsp; No tracking &nbsp;·&nbsp; Offline unless you turn on update checks</sub>
+<sub>No account &nbsp;·&nbsp; No tracking &nbsp;·&nbsp; Offline unless you turn on update checks &nbsp;·&nbsp; Free and open source</sub>
 
 </div>
+
+<br>
+
+<img src="docs/images/dashboard.jpg" alt="The Embercharge dashboard: the 24-hour dial, charge control with Drift, Heat and Ready by, power, temperature and health, the charger check, what's coming up, and the last 24 hours">
 
 <br>
 
@@ -21,26 +31,31 @@
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/card-limit.jpg" alt="Settings for the charge limit, set to 80%, charging again at 70%">
-<h4>Charge limit</h4>
-Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. Let it sail down to a lower level before charging again, so it isn't topped up for every small drop.
+<img src="docs/images/card-limit.jpg" alt="Charge control at 58%, with the limit at 80%, and Drift, Heat and Ready by switched on">
+<h4>Charge limit, one click away</h4>
+Stop anywhere from 50% to 100%. <b>Drift</b> lets it fall to a lower level before charging again, so it isn't topped up for every small drop. <b>Heat pause</b> waits while the battery is too hot or too cold. <b>Ready by</b> reaches 100% before you leave. Need a full battery now? One click.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/card-full.jpg" alt="Settings for Ready by, set to 07:30 on weekdays">
-<h4>Ready by</h4>
-Rest at your limit, then reach 100% before you leave, on the days you choose.
+<img src="docs/images/card-coming.jpg" alt="Coming up: runs out around 23:52, charges to 80% when you plug in, charges to 100% before 07:30, pauses charging above 38 °C">
+<h4>Coming up</h4>
+Embercharge tells you what it will do next, in plain words and with times: when it reaches your limit, when the battery runs out, when Ready by starts, and when a calibration is due.
 </td>
 </tr>
+</table>
+
+### Know your battery
+
+<table>
 <tr>
-<td width="50%" valign="top">
-<img src="docs/images/card-heat.jpg" alt="Settings for pausing at 38 °C and carrying on at 35 °C, with a cold pause">
-<h4>Temperature pause</h4>
-Charging pauses when the battery gets too hot, or too cold, and carries on at the temperature you choose.
-</td>
 <td width="50%" valign="top">
 <img src="docs/images/card-health.jpg" alt="A chart of battery health over three months, at 89%">
 <h4>Battery health</h4>
-Follow your battery's capacity over the months, and save a one-page PDF report when you sell your Mac.
+Follow your battery's capacity over the months, calibrate it once a month, and save a one-page PDF report when you sell your Mac.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/card-details.jpg" alt="Battery voltage, current and capacity, the charger's power, and the voltage of each cell">
+<h4>Details</h4>
+Voltage, current, capacity, cycles and age, the charger's real figures, and every cell, with a warning when they drift out of balance.
 </td>
 </tr>
 </table>
@@ -62,7 +77,13 @@ How much each night cost, and what probably kept waking your Mac.
 </tr>
 </table>
 
-**Also inside:** a calibration helper, `embercharge://` links for Shortcuts, a keyboard shortcut, a charger check that warns you when your charger can't keep up, alerts with your own levels and sound, a details page with voltage, current, each cell and the charger's figures, a menu bar that shows what you choose, and a quick look at memory, storage and your last restart.
+### Everything from the menu bar
+
+<img src="docs/images/panel.jpg" alt="The menu bar panel in light and dark: the dial, power, temperature and health, quick actions, and switches for Drift, Heat pause and Ready by">
+
+Click the ring in the menu bar, or press <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>E</kbd>. The dial, your figures, quick actions and every charging mode are right there, in light or dark.
+
+**Also inside:** a charger check that warns you when your charger can't keep up, alerts with your own levels and sound, `embercharge://` links for Shortcuts, a menu bar that shows what you choose, an optional check for new versions, and a quick look at memory, storage and your last restart.
 
 <br>
 
@@ -121,6 +142,7 @@ cd Embercharge
 
 </details>
 
+<a id="will-it-work-on-my-mac"></a>
 <details>
 <summary><b>Will it work on my Mac?</b></summary>
 <br>
@@ -139,7 +161,7 @@ Apple silicon Macs don't have the battery control these three features use. On m
 <summary><b>Update</b></summary>
 <br>
 
-Download the newest DMG from [Releases](https://github.com/cha-afk/Embercharge/releases/latest), quit Embercharge, and drag the new one into Applications, replacing the old one. With Homebrew, run `brew upgrade --cask embercharge`. If you built it yourself:
+Turn on **Check for updates once a day** in **Settings > General** and Embercharge tells you when a new version is out. Download the newest DMG from [Releases](https://github.com/cha-afk/Embercharge/releases/latest), quit Embercharge, and drag the new one into Applications, replacing the old one. With Homebrew, run `brew upgrade --cask embercharge`. If you built it yourself:
 
 ```bash
 git pull && ./build.sh install

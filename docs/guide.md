@@ -13,7 +13,14 @@
 
 ![The panel in light and dark mode](images/panel.jpg)
 
-Click the ring in the menu bar. The panel follows your Mac's light or dark mode.
+Click the ring in the menu bar, or press **⌥⌘E**. The panel follows your Mac's light or dark mode.
+
+- **At the top:** a coloured label says what the battery is doing: on battery, charging, holding at your limit, drifting, calibrating or paused for heat.
+- **The dial**, with the status under it.
+- **Three tiles:** the power your Mac uses or the charging power, the battery temperature, and its health.
+- **Quick actions:** charge to 100% once (or go back to your limit), turn the limit off or on, and start or stop a calibration.
+- **Charging modes:** switches for Drift, Heat pause and Ready by. They need the charge limit on.
+- When a new version is out and update checks are on, a card with a **Download** button appears at the bottom.
 
 ![The dial, with each part labelled](images/dial.png)
 
@@ -27,7 +34,13 @@ Open it from the panel with **Dashboard**. Point at a chart to see the numbers b
 
 ![The Today page](images/today.jpg)
 
-The day dial, larger, with the time spent on the charger, on battery and asleep. The charger check is here too. It compares what your charger can deliver with what your Mac uses, so it gets better after some time on battery.
+- **The dial**, larger, with the status under it.
+- **Charge control:** a bar with your level, a mark at your limit and, with Drift on, the range it drifts in. The Drift, Heat and Ready by buttons switch each mode on or off with one click.
+- **Charger:** compares what your charger can deliver with what your Mac uses, so it gets better after some time on battery.
+- **Coming up:** what Embercharge will do next, with times. For example when it reaches your limit, when the battery runs out, when Ready by starts charging, and when a calibration is due.
+- **Last 24 hours:** one bar split into time on the charger, on battery, and asleep or with the app closed.
+
+The **Charge limit** switch at the bottom of the sidebar is there on every page.
 
 ### Sessions
 

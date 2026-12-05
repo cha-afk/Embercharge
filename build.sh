@@ -13,7 +13,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Embercharge</string>
 <key>CFBundleIdentifier</key><string>local.embercharge</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.6.1</string>
+<key>CFBundleShortVersionString</key><string>2.7</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>CFBundleIconFile</key><string>Embercharge</string>
