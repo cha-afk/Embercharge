@@ -12,7 +12,7 @@ Only the helper: `helper.c` and `smc.c`, about 100 lines of C.
 - **What it changes:** one battery controller key, `BCLM`, the maximum charge level. It reads it back to check.
 - **Removing it** sets the level back to 100 before any file is deleted.
 
-The app itself runs as you, with no special rights. It makes no network connections.
+The app itself runs as you, with no special rights. It makes no network connections, unless you turn on **Check for updates once a day**. Then, once a day, it sends one request to `api.github.com` for the latest release of Embercharge, with no cookies and nothing about you or your Mac. GitHub sees your IP address, as with any website. It only shows a link to GitHub's release page and never downloads or installs anything by itself.
 
 ## What a program on your Mac could do
 

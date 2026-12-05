@@ -8,7 +8,7 @@
 
 [Features](#features) &nbsp;·&nbsp; [Read the dial](#read-the-dial) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [User guide](docs/guide.md) &nbsp;·&nbsp; [How it works](docs/how-it-works.md)
 
-<sub>macOS 14 or later &nbsp;·&nbsp; No account &nbsp;·&nbsp; No tracking &nbsp;·&nbsp; Never goes online</sub>
+<sub>macOS 14 or later &nbsp;·&nbsp; No account &nbsp;·&nbsp; No tracking &nbsp;·&nbsp; Offline unless you turn on update checks</sub>
 
 </div>
 
@@ -163,7 +163,7 @@ Your settings and history are kept either way.
 
 ## Your data stays yours
 
-Embercharge never goes online. Your history is a few small files on your Mac, and the battery report leaves out your name and serial number. The helper that sets the limit accepts one thing only: a number from 50 to 100. [See exactly how it works](docs/how-it-works.md), or read the [security note](SECURITY.md).
+Embercharge doesn't go online, unless you turn on **Check for updates once a day** in Settings. Then it asks GitHub for the newest version number once a day and sends nothing about you or your Mac. Your history is a few small files on your Mac, and the battery report leaves out your name and serial number. The helper that sets the limit accepts one thing only: a number from 50 to 100. [See exactly how it works](docs/how-it-works.md), or read the [security note](SECURITY.md).
 
 ## License
 

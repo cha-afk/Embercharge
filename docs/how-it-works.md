@@ -99,7 +99,7 @@ Other modes, run the same way:
 - a page: `--today`, `--sessions`, `--sleep`, `--battery-health`, `--details`, `--mac`, `--settings` or `--menu-bar`
 - `--demo` for made-up history, which is how the pictures in these docs were made. The battery's temperature, capacity and cycle count are still your Mac's own.
 - `--large` for twice the resolution, and `--at 02:35` to fix the clock so pictures come out the same
-- `--light`, `--hot` or `--uninstalled` to see other states
+- `--light`, `--hot`, `--update` or `--uninstalled` to see other states
 
 ## Good to know before sharing the app
 

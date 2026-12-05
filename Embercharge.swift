@@ -163,6 +163,45 @@ struct Calibration: Codable, Equatable {
     }
 }
 
+/// Asks GitHub for the newest release, once a day, only if the user turned it on. Sends nothing about the Mac.
+enum UpdateCheck {
+    static let api = URL(string: "https://api.github.com/repos/cha-afk/Embercharge/releases/latest")!
+    static let every = 86400.0
+    static var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+
+    struct Release: Equatable { var version: String, page: URL }
+
+    /// "v2.10" is newer than "2.9", and "2.6.1" than "2.6".
+    static func newer(_ a: String, than b: String) -> Bool {
+        func parts(_ v: String) -> [Int] { v.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")).split(separator: ".").map { Int($0) ?? 0 } }
+        let x = parts(a), y = parts(b)
+        for i in 0..<max(x.count, y.count) {
+            let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0
+            if p != q { return p > q }
+        }
+        return false
+    }
+    static func parse(_ data: Data) -> Release? {
+        guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any], d["draft"] as? Bool != true, d["prerelease"] as? Bool != true,
+              let tag = d["tag_name"] as? String, let page = (d["html_url"] as? String).flatMap(URL.init(string:)),
+              page.host == "github.com" else { return nil }
+        return Release(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")), page: page)
+    }
+    /// No cookies, no cache, no details about this Mac: only the request itself.
+    static func fetch(_ done: @escaping (Release?) -> Void) {
+        let session = URLSession(configuration: .ephemeral)
+        var req = URLRequest(url: api, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        req.setValue("Embercharge", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        session.dataTask(with: req) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let release = ok ? data.flatMap(parse) : nil
+            DispatchQueue.main.async { done(release) }
+            session.finishTasksAndInvalidate()
+        }.resume()
+    }
+}
+
 /// Links such as embercharge://charge-full, for Shortcuts, Terminal or launchers.
 enum Command: Equatable {
     case chargeFull, limit(Int), limitOn, limitOff, calibrate, stop, panel, dashboard, settings
@@ -769,6 +808,29 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     }
     @Published var calibrationReminder: Bool { didSet { store(calibrationReminder, "calibrationReminder") } }
     @Published var hotKeyOn: Bool { didSet { store(hotKeyOn, "hotKeyOn"); if live { HotKey.set(hotKeyOn) } } }
+    @Published var updateCheck: Bool {
+        didSet { store(updateCheck, "updateCheck"); if updateCheck { checkForUpdate(force: true) } else { available = nil } }
+    }
+    @Published var available: UpdateCheck.Release?
+    @Published var checkedAt: Date? = UserDefaults.standard.object(forKey: "lastUpdateCheck") as? Date
+    @Published var checkFailed = false
+
+    func checkForUpdate(force: Bool = false) {
+        guard live, updateCheck else { return }
+        if !force, let t = checkedAt, Date().timeIntervalSince(t) < UpdateCheck.every { return }
+        checkedAt = Date()
+        UserDefaults.standard.set(checkedAt, forKey: "lastUpdateCheck")
+        UpdateCheck.fetch { [weak self] r in
+            guard let self, self.updateCheck else { return }
+            self.checkFailed = r == nil
+            guard let r else { return }
+            self.available = UpdateCheck.newer(r.version, than: UpdateCheck.current) ? r : nil
+            if let a = self.available, UserDefaults.standard.string(forKey: "updateNotified") != a.version {
+                UserDefaults.standard.set(a.version, forKey: "updateNotified")
+                self.notify("Embercharge \(a.version) is available", "Open the panel to download it.")
+            }
+        }
+    }
     var lastCalibration: Date? { UserDefaults.standard.object(forKey: "lastCalibration") as? Date }
     static let sounds = ["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]
     static func play(_ sound: String) { if sound != "Default", sound != "None" { NSSound(named: sound)?.play() } }
@@ -808,6 +870,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         alertSound = u.string(forKey: "alertSound") ?? "Default"
         calibrationReminder = u.bool(forKey: "calibrationReminder")
         hotKeyOn = u.bool(forKey: "hotKeyOn")
+        updateCheck = u.bool(forKey: "updateCheck")
         limit = UserDefaults.standard.double(forKey: "limit")
         alertsOn = UserDefaults.standard.bool(forKey: "alertsOn")
         limiterOn = UserDefaults.standard.bool(forKey: "limiterOn")
@@ -1080,6 +1143,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
             UserDefaults.standard.set(Date(), forKey: "lastRestartReminder")
             notify("Time for a restart", "Your Mac has been on for \(mac.daysUp) days. A restart can clear up slowdowns.")
         }
+        checkForUpdate()
         if calibrationReminder, calibration == nil, Calibration.due(last: lastCalibration, lastReminder: UserDefaults.standard.object(forKey: "lastCalibrationReminder") as? Date, now: Date()) {
             UserDefaults.standard.set(Date(), forKey: "lastCalibrationReminder")
             notify("Time to calibrate the battery", "It keeps the percentage accurate. Start it from the Battery health page.")
@@ -1522,8 +1586,9 @@ func selfTest() -> Bool {
     same("sail: stops at the limit", sail(true, 80), false)
     same("sail: unplugging resets it", sail(true, 60, false), false)
     let mon4 = Monitor(live: false)
+    mon4.reading.pluggedIn = true; mon4.reading.percent = 76; mon4.topping = false   // not this Mac's real battery
     mon4.installed = true; mon4.limiterOn = true; mon4.limit = 80; mon4.sailOn = true; mon4.sailGap = 10; mon4.ready.on = false
-    mon4.reading.pluggedIn = true; mon4.reading.percent = 76; mon4.updateSail()
+    mon4.updateSail()
     same("sail: asks for the lower point while drifting", mon4.wantedLevel, 70)
     mon4.reading.percent = 69; mon4.updateSail()
     same("sail: asks for the limit while topping up", mon4.wantedLevel, 80)
@@ -1565,6 +1630,18 @@ func selfTest() -> Bool {
     same("link: limit kept at 50 or more", link("embercharge://limit/20"), .limit(50))
     same("link: limit on and off", [link("embercharge://limit/on"), link("EMBERCHARGE://Limit/OFF")], [.limitOn, .limitOff])
     same("link: nonsense is ignored", [link("embercharge://limit/abc"), link("embercharge://limit/500"), link("embercharge://format-disk"), link("https://limit/80")], [nil, nil, nil, nil])
+
+    // Update check
+    same("update: newer minor", UpdateCheck.newer("2.7", than: "2.6.1"), true)
+    same("update: patch counts", UpdateCheck.newer("v2.6.1", than: "2.6"), true)
+    same("update: 2.10 is after 2.9", UpdateCheck.newer("2.10", than: "2.9"), true)
+    same("update: same isn't newer", [UpdateCheck.newer("2.6", than: "2.6.0"), UpdateCheck.newer("2.5", than: "2.6")], [false, false])
+    func rel(_ j: String) -> UpdateCheck.Release? { UpdateCheck.parse(Data(j.utf8)) }
+    same("update: reads a release", rel(#"{"tag_name":"v2.7","html_url":"https://github.com/cha-afk/Embercharge/releases/tag/v2.7","draft":false,"prerelease":false}"#),
+         UpdateCheck.Release(version: "2.7", page: URL(string: "https://github.com/cha-afk/Embercharge/releases/tag/v2.7")!))
+    same("update: skips pre-releases", rel(#"{"tag_name":"v3.0","html_url":"https://github.com/x","prerelease":true}"#), nil)
+    same("update: only links to GitHub", rel(#"{"tag_name":"v3.0","html_url":"https://example.com/get"}"#), nil)
+    same("update: nonsense", rel("<html>"), nil)
 
     // Readings and menu bar
     same("made: six digits", Reading.madeDate(61784013682482, calendar: cal).map { cal.dateComponents([.year, .month, .day], from: $0) },
@@ -1721,6 +1798,7 @@ final class PreviewWindow: NSWindow {
         m.chargerWatts = 87; m.charger.peakUse = 45
         for _ in 0..<4 { m.charger.add(m.reading) }
     }
+    if a.contains("--update") { m.available = UpdateCheck.Release(version: "2.7", page: UpdateCheck.api) }
     if a.contains("--hot") { m.reading.pluggedIn = true; m.reading.celsius = 39; m.reading.watts = 0; m.heatPaused = true }
     settle(0.3)
     let px = a.contains("--large") ? 4.0 : 2.0   // pixels per point
@@ -1735,6 +1813,14 @@ final class PreviewWindow: NSWindow {
     @MainActor static func main() {
         let a = CommandLine.arguments
         if a.contains("--test") { exit(selfTest() ? 0 : 1) }
+        if a.contains("--check-update") {   // one check, as the app makes it; "--as 2.5" pretends to be an older version
+            let mine = a.firstIndex(of: "--as").flatMap { a.count > $0 + 1 ? a[$0 + 1] : nil } ?? UpdateCheck.current
+            UpdateCheck.fetch { r in
+                print(r.map { "latest \($0.version) at \($0.page), " + (UpdateCheck.newer($0.version, than: mine) ? "newer than \(mine)" : "not newer than \(mine)") } ?? "no answer")
+                exit(r == nil ? 1 : 0)
+            }
+            RunLoop.main.run(until: Date() + 30); exit(1)
+        }
         if a.contains("--print") { print(MacHealth.now()); print(Reading.now().map { "\($0)" } ?? "No battery found"); return }
         if a.contains("--apps") {   // 10 seconds of processor time per app
             let u = AppUsage(); _ = u.sample(); Thread.sleep(forTimeInterval: 10)

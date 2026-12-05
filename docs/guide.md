@@ -115,6 +115,8 @@ Either pause It can't pause below 50%, because that is the lowest level the help
 
 **Open the panel with ⌥⌘E** works from any app. It's off to start with.
 
+**Check for updates once a day** is off to start with. When it's on, Embercharge asks GitHub for the newest version number once a day. If there's a newer one, you get a notification, and the panel shows **Download**, which opens the release page. Embercharge never installs anything by itself: download the new version and drag it into Applications, as when you installed it. With Homebrew, run `brew upgrade --cask embercharge` instead.
+
 **Menu bar** chooses what shows there: the ring and percent, the ring only, the percent only, the ring and time left, or nothing. When it's hidden, open Embercharge again from Applications or Spotlight to see the panel.
 
 ### Alerts

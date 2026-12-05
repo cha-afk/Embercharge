@@ -310,6 +310,14 @@ struct MainPanel: View {
                 figure("Health", String(format: "%.0f%%", r.health))
             }
             MainAction(m: m).padding(.top, 16)
+            if let a = m.available {
+                HStack {
+                    Text("Embercharge \(a.version) is available").font(.system(size: 12)).foregroundStyle(Palette.soft)
+                    Spacer()
+                    Button("Download") { NSWorkspace.shared.open(a.page) }.buttonStyle(QuietButton()).padding(.trailing, -8)
+                }
+                .padding(.top, 8)
+            }
             HStack(spacing: 4) {
                 Button("Dashboard") { Windows.shared.show(.dashboard) }
                 Button("Settings") { Windows.shared.show(.settings) }
@@ -435,6 +443,12 @@ struct SettingsView: View {
                     ForEach(MenuStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 Toggle("Open the panel with ⌥⌘E", isOn: $m.hotKeyOn)
+                Toggle("Check for updates once a day", isOn: $m.updateCheck)
+                if m.updateCheck {
+                    hint(m.available.map { "Embercharge \($0.version) is available. Use Download in the panel." }
+                         ?? (m.checkFailed ? "Couldn't reach GitHub. Embercharge tries again tomorrow." : "You have the newest version, \(UpdateCheck.current)."), warn: m.checkFailed)
+                }
+                hint("Only asks GitHub for the newest version number. Nothing about you or your Mac is sent. GitHub sees your IP address, as with any website.")
                 if m.menuStyle == .hidden {
                     hint("To open Embercharge, open it again from Applications or Spotlight.")
                 }
