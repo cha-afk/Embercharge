@@ -47,10 +47,11 @@ Installed files:
 
 The app asks for one level at a time, picked in this order:
 
-1. Heat pause is pausing: **50**
+1. A temperature pause, hot or cold: **50**
 2. "Charge to 100%" or "Ready by" is active: **100**
-3. The limit is on: **your level**
-4. Otherwise: **100**
+3. Sailing is on and the battery is above the lower level: **the lower level**. The Mac doesn't drain the battery down to it, it only stops charging, so the level drifts down slowly as you use it. Once it reaches the lower level, the app asks for your level until the battery is back there.
+4. The limit is on: **your level**
+5. Otherwise: **100**
 
 ## Security
 
@@ -94,7 +95,7 @@ Other modes, run the same way:
 
 `--snapshot` also takes:
 
-- a page: `--today`, `--sessions`, `--sleep`, `--battery-health`, `--mac` or `--settings`
+- a page: `--today`, `--sessions`, `--sleep`, `--battery-health`, `--details`, `--mac`, `--settings` or `--menu-bar`
 - `--demo` for made-up history, which is how the pictures in these docs were made. The battery's temperature, capacity and cycle count are still your Mac's own.
 - `--large` for twice the resolution, and `--at 02:35` to fix the clock so pictures come out the same
 - `--light`, `--hot` or `--uninstalled` to see other states
@@ -103,4 +104,4 @@ Other modes, run the same way:
 
 - The app is signed only for the Mac that builds it. To give others a ready-made copy you need an Apple Developer account to sign and notarize it. Building from source avoids that.
 - The helper can be tested without changing anything: `embercharge-helper --parse <file>` prints the level it would accept, or `-1`.
-- Not yet confirmed in everyday use: the sleep report after a real night, "Ready by" across a real sleep and Heat pause pausing a really hot battery. Their rules are covered by the self-tests.
+- Not yet confirmed in everyday use: the sleep report after a real night, "Ready by" across a real sleep the temperature pauses on a really hot or cold battery, sailing over a full day, and the charger figures on the Details page on other chargers. Their rules are covered by the self-tests.

@@ -34,8 +34,8 @@ extension Monitor {
                 ? String(format: " On battery, your Mac typically uses about %.0f W.", charger.typicalUse) : ""), false)
         case .checking: return (name + "Checking, this takes about 2 minutes.", false)
         case .draining(let w): return (name + String(format: "Too weak right now: the battery is losing about %.0f W while plugged in.", w), true)
-        case .aboveLimit where heatPaused: return (name + "Charging is paused because the battery is warm.", false)
-        case .aboveLimit: return (name + "The battery is above your charge limit, so there's nothing to check yet.", false)
+        case .aboveLimit where heatPaused: return (name + "Charging is paused because the battery is " + (coldPaused ? "cold." : "warm."), false)
+        case .aboveLimit: return (name + "The battery is above " + (sailing ? "the level it charges again at" : "your charge limit") + ", so there's nothing to check yet.", false)
         case .unknownPower: return ("It's keeping up. macOS doesn't report this charger's power.", false)
         case .tight: return (name + String(format: "Keeping up now, but your Mac has used up to %.0f W, so it may struggle under heavy work.", charger.peakUse), true)
         case .good: return (name + "Strong enough for how you use this Mac.", false)
@@ -54,13 +54,14 @@ extension Monitor {
 // MARK: - Dashboard window
 
 enum Page: String, CaseIterable {
-    case today = "Today", sessions = "Sessions", sleep = "Sleep", health = "Battery health", mac = "Mac"
+    case today = "Today", sessions = "Sessions", sleep = "Sleep", health = "Battery health", details = "Details", mac = "Mac"
     var symbol: String {
         switch self {
         case .today: return "clock"
         case .sessions: return "bolt.slash"
         case .sleep: return "moon"
         case .health: return "waveform.path.ecg"
+        case .details: return "list.bullet.rectangle"
         case .mac: return "laptopcomputer"
         }
     }
@@ -113,6 +114,7 @@ struct Dashboard: View {
                     case .sessions: SessionsPage(m: m)
                     case .sleep: SleepPage(m: m)
                     case .health: HealthPage(m: m)
+                    case .details: DetailsPage(m: m)
                     case .mac: MacPage(m: m)
                     }
                 }
@@ -446,6 +448,59 @@ struct HealthPage: View {
     }
 }
 
+/// The raw figures, for people who want them.
+struct DetailsPage: View {
+    @ObservedObject var m: Monitor
+    private func volts(_ mv: Int) -> String { String(format: "%.2f V", Double(mv) / 1000) }
+
+    var body: some View {
+        let r = m.reading, a = r.adapter
+        let flow = r.amperage > 0 ? "Into the battery" : r.amperage < 0 ? "Out of the battery" : "Nothing in or out"
+        VStack(alignment: .leading, spacing: 0) {
+            Headline(figure: String(format: "%+.1f W", r.watts), caption: r.pluggedIn && r.watts < -1
+                     ? "Plugged in, but the Mac is using the battery too" : flow, warn: r.pluggedIn && r.watts < -1)
+            Divide().padding(.vertical, 20)
+            HStack(alignment: .top, spacing: 40) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Heading("Battery").padding(.bottom, 8)
+                    Line(name: "Voltage", value: volts(r.voltage))
+                    Line(name: "Current", value: "\(r.amperage) mA")
+                    Line(name: "Charge now", value: "\(r.nowMAh) mAh")
+                    Line(name: "Full charge", value: "\(r.fullMAh) mAh")
+                    Line(name: "When new", value: "\(r.designMAh) mAh")
+                    Line(name: "Temperature", value: String(format: "%.1f °C", r.celsius))
+                    Line(name: "Charge cycles", value: "\(r.cycles)" + (r.ratedCycles.map { " of \($0)" } ?? ""))
+                    if let made = r.made {
+                        Line(name: "Made", value: made.formatted(.dateTime.month(.wide).year()))
+                    }
+                    if !r.cells.isEmpty {
+                        Heading("Cells").padding(.top, 20).padding(.bottom, 8)
+                        ForEach(Array(r.cells.enumerated()), id: \.offset) { i, mv in Line(name: "Cell \(i + 1)", value: volts(mv)) }
+                        let spread = (r.cells.max() ?? 0) - (r.cells.min() ?? 0)
+                        Line(name: "Difference", value: "\(spread) mV", warn: spread > 100)
+                        Prose(spread > 100 ? "The cells are out of balance, which can be a sign of wear." : "The cells are well balanced.").padding(.top, 8)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    Heading("Charger").padding(.bottom, 8)
+                    if r.pluggedIn {
+                        if let name = a?.name { Line(name: "Name", value: name) }
+                        Line(name: "Rated power", value: a?.watts.map { "\($0) W" } ?? "Not reported")
+                        if let v = a?.millivolts { Line(name: "Voltage", value: volts(v)) }
+                        if let c = a?.milliamps { Line(name: "Current", value: String(format: "%.2f A", Double(c) / 1000)) }
+                        Line(name: "Charging", value: r.charging ? "Yes" : "No")
+                        Prose(m.chargerText.text, warn: m.chargerText.warn).padding(.top, 12)
+                    } else {
+                        Prose("Plug in a charger to see what it delivers.")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
 struct MacPage: View {
     @ObservedObject var m: Monitor
     private func block(_ name: String, _ value: String, _ share: Double?, _ text: String, warn: Bool) -> some View {
@@ -494,9 +549,14 @@ enum ChargeState: CaseIterable {
         case .battery: return "on battery"
         case .charging: return "charging"
         case .holding: return "plugged in, not charging"
-        case .paused: return "charging paused, battery is warm"
+        case .paused: return "charging paused for the battery's temperature"
         }
     }
+}
+
+/// What the menu bar shows.
+enum MenuStyle: String, CaseIterable {
+    case ringPercent = "Ring and percent", ring = "Ring only", percent = "Percent only", ringTime = "Ring and time left", hidden = "Hidden"
 }
 
 extension Monitor {
@@ -534,6 +594,33 @@ enum MenuIcon {
         }
         img.isTemplate = true
         img.accessibilityDescription = "Battery \(percent)%, \(state.text)"
+        return img
+    }
+
+    /// The text beside the ring, if any. Time left falls back to the percent when macOS doesn't know it yet.
+    static func text(style: MenuStyle, percent: Int, minutes: Int?) -> String? {
+        switch style {
+        case .ring, .hidden: return nil
+        case .ringPercent, .percent: return "\(percent)%"
+        case .ringTime: return minutes.map { "\($0 / 60):" + String(format: "%02d", $0 % 60) } ?? "\(percent)%"
+        }
+    }
+
+    /// The whole menu bar item as one picture, so every style lines up the same way.
+    static func label(style: MenuStyle, percent: Int, minutes: Int?, state: ChargeState) -> NSImage {
+        let ring = image(percent: percent, state: state)
+        guard let text = Self.text(style: style, percent: percent, minutes: minutes) else { return ring }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        let words = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
+        let showRing = style != .percent, gap: CGFloat = 4
+        let size = words.size(), x: CGFloat = showRing ? ring.size.width + gap : 0
+        let img = NSImage(size: NSSize(width: ceil(x + size.width), height: 18), flipped: false) { _ in
+            if showRing { ring.draw(in: NSRect(origin: .zero, size: ring.size)) }
+            words.draw(at: NSPoint(x: x, y: (CGFloat(18) - size.height) / 2))
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = (showRing ? ring.accessibilityDescription.map { $0 + ", " } ?? "" : "") + text
         return img
     }
 }

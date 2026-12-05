@@ -4,7 +4,7 @@
 
 - [Panel](#panel)
 - [Dashboard](#dashboard): [Today](#today), [Sessions](#sessions), [Sleep](#sleep), [Battery health](#battery-health), [Mac](#mac)
-- [Settings](#settings): [Charge limit](#charge-limit), [Ready by](#ready-by), [Heat pause](#heat-pause), [General](#general), [Alerts](#alerts)
+- [Settings](#settings): [Charge limit](#charge-limit), [Ready by](#ready-by), [Temperature](#temperature), [General](#general), [Alerts](#alerts)
 - [Why the level can be above your limit](#why-the-level-can-be-above-your-limit)
 - [When something looks wrong](#when-something-looks-wrong)
 
@@ -54,6 +54,10 @@ How much the battery holds compared with when it was new, with one averaged read
 
 **Save battery report…** makes a one-page PDF, useful when you sell your Mac. It leaves out your name and serial number.
 
+### Details
+
+The raw figures: the battery's voltage, current, charge in mAh, temperature, the voltage of each cell and when the battery was made. With a charger plugged in, it also shows the charger's rated power, voltage and current, where macOS reports them. The headline says when the Mac is plugged in but still using the battery, which happens with a charger that is too weak.
+
 ### Mac
 
 ![The Mac page](images/mac.jpg)
@@ -70,6 +74,7 @@ Memory, storage and the time since the last restart.
 |---|---|
 | **Stop charging at a set level** | Turns the limit on or off |
 | **Level** | 50% to 100%, in steps of 5. 80% is a good everyday choice. |
+| **Let it drop a little before charging again** | On the charger, the battery drifts down to a lower level you choose, then charges back to your limit in one go, instead of topping up every small drop. Your Mac runs on charger power in between. Needs a level of 55% or more. |
 | **Keep the limit after quitting** | Off: quitting Embercharge puts the limit back to 100%. On: the limit stays. |
 
 The percentage macOS shows can end up a few points above your level. That is normal.
@@ -82,17 +87,27 @@ Your Mac stays at the limit and finishes charging before the time you set, on th
 
 An app can't do anything while the Mac sleeps. If the time is within 12 hours when your Mac goes to sleep on the charger, Embercharge lifts the limit right then, so the battery may be full earlier than you asked.
 
-### Heat pause
+### Temperature
 
-Pauses charging when the battery reaches the temperature you set, and starts again when it is 3 °C cooler. It can't pause below 50%, because that is the lowest level the helper accepts. A pause ends when the Mac goes to sleep, since a sleeping Mac cools down by itself.
+**Pause charging when the battery is hot** pauses at the temperature you set and carries on once the battery has cooled to the second temperature you set.
+
+**Don't charge when the battery is cold** pauses at the temperature you set, or colder, and carries on once the battery is 3 °C warmer. Charging a very cold battery wears it faster.
+
+Either pause It can't pause below 50%, because that is the lowest level the helper accepts. A pause ends when the Mac goes to sleep, since a sleeping Mac cools down by itself.
 
 ### General
 
-**Open at login** is on after you first open Embercharge from Applications. Leave it on: the charge limit only follows "Charge to 100%", Ready by and Heat pause while the app is running.
+**Open at login** is on after you first open Embercharge from Applications. Leave it on: the charge limit only follows "Charge to 100%", Ready by and the temperature pauses while the app is running.
+
+**Menu bar** chooses what shows there: the ring and percent, the ring only, the percent only, the ring and time left, or nothing. When it's hidden, open Embercharge again from Applications or Spotlight to see the panel.
 
 ### Alerts
 
-- **Battery at 20%, or a charger that can't keep up.** If the charge limit is off, this also tells you when to unplug.
+- **Battery alerts** turns the alerts below on or off. They also tell you when a charger can't keep up.
+- **Low battery at**: 5% to 50%. 20% to start with.
+- **When charging reaches the limit**: off to start with, since charging stops by itself. If the charge limit is off, you always hear when the battery reaches your level, so you can unplug.
+- **When the charger goes in or out.**
+- **Sound**: the default notification sound, none, or one of the Mac's own sounds. Choosing one plays it.
 - **Restart reminder after 14 days**, then at most once a week.
 
 ## Why the level can be above your limit

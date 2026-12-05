@@ -22,6 +22,31 @@ struct Reading {
     var fullMAh = 0
     var designMAh = 0
     var ratedCycles: Int?
+    var nowMAh = 0
+    var voltage = 0          // mV
+    var amperage = 0         // mA, + into the battery, - out of it
+    var cells: [Int] = []    // mV for each cell
+    var made: Date?
+    var adapter: Adapter?    // only while plugged in
+
+    struct Adapter: Equatable {
+        var watts: Int?, millivolts: Int?, milliamps: Int?, name: String?
+    }
+
+    /// Batteries store the date in one of two ways: packed bits, or six digits (day, month, year) as text.
+    static func madeDate(_ raw: Int, calendar: Calendar = .current) -> Date? {
+        var c = DateComponents()
+        if raw > 0, raw < 65536 {
+            c.day = raw & 31; c.month = (raw >> 5) & 15; c.year = 1980 + (raw >> 9)
+        } else {
+            let bytes = (0..<6).map { UInt8((raw >> ($0 * 8)) & 255) }
+            guard bytes.allSatisfy({ (48...57).contains($0) }) else { return nil }
+            let n = bytes.map { Int($0) - 48 }
+            c.day = n[0] * 10 + n[1]; c.month = n[2] * 10 + n[3]; c.year = 2000 + n[4] * 10 + n[5]
+        }
+        guard let y = c.year, y >= 2005, y <= 2040, let m = c.month, (1...12).contains(m), let d = c.day, (1...31).contains(d) else { return nil }
+        return calendar.date(from: c)
+    }
 
     static func now() -> Reading? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
@@ -41,7 +66,18 @@ struct Reading {
         r.designMAh = int("DesignCapacity") ?? 0
         r.fullMAh = int("AppleRawMaxCapacity") ?? int("MaxCapacity") ?? 0
         if r.designMAh > 0 { r.health = min(100, Double(r.fullMAh) / Double(r.designMAh) * 100) }
-        r.watts = Double(int("Voltage") ?? 0) * Double(int("Amperage") ?? 0) / 1_000_000
+        r.voltage = int("Voltage") ?? 0
+        r.amperage = int("Amperage") ?? 0
+        r.watts = Double(r.voltage) * Double(r.amperage) / 1_000_000
+        r.nowMAh = int("AppleRawCurrentCapacity") ?? 0
+        let data = d["BatteryData"] as? [String: Any]
+        r.cells = (data?["CellVoltage"] as? [NSNumber])?.map(\.intValue).filter { $0 > 0 } ?? []
+        if let raw = int("ManufactureDate") ?? (data?["ManufactureDate"] as? NSNumber).map({ Int($0.int64Value) }) { r.made = madeDate(raw) }
+        if r.pluggedIn, let a = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any] {
+            func n(_ k: String) -> Int? { (a[k] as? NSNumber).flatMap { $0.intValue > 0 ? $0.intValue : nil } }
+            r.adapter = Adapter(watts: n(kIOPSPowerAdapterWattsKey), millivolts: n("AdapterVoltage") ?? n("Voltage"),
+                                milliamps: n(kIOPSPowerAdapterCurrentKey), name: a["Name"] as? String)
+        }
         if let cur = int("CurrentCapacity"), let max = int("MaxCapacity"), max > 0 { r.percent = cur * 100 / max }
         r.measured = r.percent
         if let cur = int("AppleRawCurrentCapacity"), r.fullMAh > 0 {
@@ -136,15 +172,31 @@ enum ChargeLimit {
     static let overshoot = 3
 }
 
-/// Pauses charging while the battery is hot. The helper's lowest level is 50%, so it can't pause below that.
+/// "Sailing": on the charger, let the level drift down to a lower point before charging back to the limit,
+/// so the battery isn't topped up for every small drop. The Mac runs on charger power in between.
+enum Sailing {
+    static func topping(_ was: Bool, percent: Int, pluggedIn: Bool, lower: Int, upper: Int) -> Bool {
+        guard pluggedIn else { return false }
+        if percent <= lower { return true }
+        if percent >= upper { return false }
+        return was
+    }
+}
+
+/// Pauses charging while the battery is too hot or too cold. The helper's lowest level is 50%, so it can't pause below that.
 enum HeatGuard {
     static let pauseLevel = 50
-    static let coolBy = 3.0              // resume once it's this many degrees cooler
+    static let warmBy = 3.0              // a cold pause ends once it's this many degrees warmer
 
-    static func paused(_ was: Bool, on: Bool, pluggedIn: Bool, celsius: Double, limit: Double) -> Bool {
+    static func paused(_ was: Bool, on: Bool, pluggedIn: Bool, celsius: Double, limit: Double, resume: Double) -> Bool {
         guard on, pluggedIn else { return false }
         guard celsius > 0, celsius < 90 else { return was }   // not a believable reading
-        return was ? celsius > limit - coolBy : celsius >= limit
+        return was ? celsius > resume : celsius >= limit
+    }
+    static func cold(_ was: Bool, on: Bool, pluggedIn: Bool, celsius: Double, limit: Double) -> Bool {
+        guard on, pluggedIn else { return false }
+        guard celsius > 0, celsius < 90 else { return was }
+        return was ? celsius < limit + warmBy : celsius <= limit
     }
 }
 
@@ -596,8 +648,11 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     private var weakChargerSent = false
     @Published var restartReminder: Bool { didSet { store(restartReminder, "restartReminder") } }
     @Published var notificationsAllowed = true
-    @Published var limit: Double { didSet { store(limit, "limit"); applyLimit() } }
+    @Published var limit: Double { didSet { store(limit, "limit"); updateSail(); applyLimit() } }
     @Published var limiterOn: Bool { didSet { store(limiterOn, "limiterOn"); applyLimit() } }
+    @Published var sailOn: Bool { didSet { store(sailOn, "sailOn"); updateSail(); applyLimit() } }
+    @Published var sailGap: Double { didSet { store(sailGap, "sailGap"); updateSail(); applyLimit() } }
+    @Published var topping = false { didSet { if topping != oldValue { applyLimit() } } }
     @Published var keepAfterQuit: Bool { didSet { store(keepAfterQuit, "keepAfterQuit") } }
     @Published var full = FullCharge() { didSet { if full.active != oldValue.active { applyLimit() } } }
     @Published var ready = ReadyBy() {
@@ -610,8 +665,24 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     }
     @Published var readyTarget: Date? { didSet { if (readyTarget == nil) != (oldValue == nil) { applyLimit() } } }
     @Published var heatOn: Bool { didSet { store(heatOn, "heatOn"); updateHeat() } }
-    @Published var heatLimit: Double { didSet { store(heatLimit, "heatLimit"); updateHeat() } }
-    @Published var heatPaused = false { didSet { if heatPaused != oldValue { applyLimit() } } }
+    @Published var heatLimit: Double {
+        didSet { store(heatLimit, "heatLimit"); if heatResume >= heatLimit { heatResume = heatLimit - 1 }; updateHeat() }
+    }
+    @Published var heatResume: Double { didSet { store(heatResume, "heatResume"); updateHeat() } }
+    @Published var coldOn: Bool { didSet { store(coldOn, "coldOn"); updateHeat() } }
+    @Published var coldLimit: Double { didSet { store(coldLimit, "coldLimit"); updateHeat() } }
+    @Published var heatPaused = false { didSet { if heatPaused != oldValue { applyLimit() } } }   // too hot or too cold
+    @Published var coldPaused = false
+    @Published var menuStyle: MenuStyle { didSet { store(menuStyle.rawValue, "menuStyle") } }
+    @Published var lowAlert: Double { didSet { store(lowAlert, "lowAlert") } }
+    @Published var limitAlert: Bool { didSet { store(limitAlert, "limitAlert") } }
+    @Published var plugAlert: Bool { didSet { store(plugAlert, "plugAlert") } }
+    @Published var alertSound: String {
+        didSet { store(alertSound, "alertSound"); if live, alertSound != oldValue { Self.play(alertSound) } }
+    }
+    private var lastPlugged: Bool?
+    static let sounds = ["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]
+    static func play(_ sound: String) { if sound != "Default", sound != "None" { NSSound(named: sound)?.play() } }
     @Published var installed = Limiter.installed
     @Published var hardwareLimit = Int(smc_get_limit())   // -1: this Mac doesn't have the control
     @Published var settingUp = false
@@ -633,7 +704,19 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     private var timer: Timer?
 
     init(live: Bool) {
-        UserDefaults.standard.register(defaults: ["limit": 80.0, "alertsOn": true, "restartReminder": true, "heatLimit": 38.0])
+        UserDefaults.standard.register(defaults: ["limit": 80.0, "alertsOn": true, "restartReminder": true, "heatLimit": 38.0,
+                                                  "heatResume": 35.0, "coldLimit": 10.0, "sailGap": 10.0, "lowAlert": 20.0, "alertSound": "Default"])
+        let u = UserDefaults.standard
+        sailOn = u.bool(forKey: "sailOn")
+        sailGap = u.double(forKey: "sailGap")
+        heatResume = u.double(forKey: "heatResume")
+        coldOn = u.bool(forKey: "coldOn")
+        coldLimit = u.double(forKey: "coldLimit")
+        menuStyle = MenuStyle(rawValue: u.string(forKey: "menuStyle") ?? "") ?? .ringPercent
+        lowAlert = u.double(forKey: "lowAlert")
+        limitAlert = u.bool(forKey: "limitAlert")
+        plugAlert = u.bool(forKey: "plugAlert")
+        alertSound = u.string(forKey: "alertSound") ?? "Default"
         limit = UserDefaults.standard.double(forKey: "limit")
         alertsOn = UserDefaults.standard.bool(forKey: "alertsOn")
         limiterOn = UserDefaults.standard.bool(forKey: "limiterOn")
@@ -678,12 +761,29 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         }
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 5
+        // React at once when the charger goes in or out, instead of at the next 30-second check.
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        if let source = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            let m = Unmanaged<Monitor>.fromOpaque(ctx).takeUnretainedValue()
+            if Reading.now()?.pluggedIn != m.reading.pluggedIn { m.refresh() }
+        }, me)?.takeRetainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
+        }
     }
 
     private func store(_ value: Any, _ key: String) { if live { UserDefaults.standard.set(value, forKey: key) } }   // previews never save
 
     func updateHeat() {
-        heatPaused = HeatGuard.paused(heatPaused, on: heatOn && installed, pluggedIn: reading.pluggedIn, celsius: reading.celsius, limit: heatLimit)
+        let r = reading
+        let hot = HeatGuard.paused(heatPaused && !coldPaused, on: heatOn && installed, pluggedIn: r.pluggedIn, celsius: r.celsius, limit: heatLimit, resume: heatResume)
+        let cold = HeatGuard.cold(coldPaused, on: coldOn && installed, pluggedIn: r.pluggedIn, celsius: r.celsius, limit: coldLimit)
+        coldPaused = cold && !hot
+        heatPaused = hot || cold
+    }
+
+    func updateSail() {
+        topping = Sailing.topping(topping, percent: reading.percent, pluggedIn: reading.pluggedIn, lower: sailLower, upper: Int(limit))
     }
 
     func updateReady() {
@@ -694,7 +794,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         guard installed, let r = Reading.now() else { return }
         // Nothing could end a heat pause during sleep, and a sleeping Mac cools down by itself.
         let wasPaused = heatPaused
-        heatPaused = false
+        heatPaused = false; coldPaused = false
         let target = limiting ? ready.targetBeforeSleep(now: Date(), pluggedIn: r.pluggedIn) : nil
         if let target { readyTarget = target }
         guard wasPaused || target != nil else { return }
@@ -749,7 +849,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
 
     var chargerVerdict: ChargerCheck.Verdict {
         charger.verdict(pluggedIn: reading.pluggedIn, watts: chargerWatts,
-                        aboveLimit: heatPaused || (limiting && !lifted && reading.percent > Int(limit)))
+                        aboveLimit: heatPaused || (limiting && !lifted && reading.percent > normalLevel))
     }
 
     private func trackSession(_ r: Reading) {
@@ -785,7 +885,9 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     var limiting: Bool { installed && limiterOn }
     var lifted: Bool { full.active || readyTarget != nil }
     var wantedLevel: Int { heatPaused ? HeatGuard.pauseLevel : normalLevel }
-    var normalLevel: Int { Limiter.level(on: limiting, full: lifted, limit: Int(limit)) }
+    var normalLevel: Int { sailing && !topping ? sailLower : Limiter.level(on: limiting, full: lifted, limit: Int(limit)) }
+    var sailLower: Int { max(HeatGuard.pauseLevel, Int(limit) - Int(sailGap)) }
+    var sailing: Bool { limiting && sailOn && !lifted && sailLower < Int(limit) }
 
     func applyLimit() {
         guard live, installed else { return }
@@ -824,10 +926,15 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         full.update(percent: r.percent, pluggedIn: r.pluggedIn)
         updateHeat()
         updateReady()
+        updateSail()
         if hardwareLimit == wantedLevel { notApplied = false }
         mac = MacHealth.now()
         awake = Awake.now()
         guard live else { return }   // previews never save, notify or record
+        if let was = lastPlugged, was != r.pluggedIn, alertsOn, plugAlert {
+            notify(r.pluggedIn ? "Charger connected" : "Charger disconnected", "Battery at \(r.percent)%.")
+        }
+        lastPlugged = r.pluggedIn
         if samples.last.map({ Date().timeIntervalSince($0.time) >= 120 }) ?? true {
             let cutoff = Date().addingTimeInterval(-86400)
             samples = samples.filter { $0.time > cutoff } + [Sample(time: Date(), percent: r.percent, charger: r.pluggedIn)]
@@ -841,8 +948,10 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
             notify("Time for a restart", "Your Mac has been on for \(mac.daysUp) days. A restart can clear up slowdowns.")
         }
         guard alertsOn else { return }
-        switch rules.check(percent: r.percent, pluggedIn: r.pluggedIn, limit: limiting ? 101 : Int(limit), low: 20) {   // no need to unplug when charging stops by itself
-        case .unplug: notify("Battery at \(r.percent)%", "You can unplug the charger now.")
+        // With the limit on, there's no need to unplug, so that alert is only sent if asked for.
+        let high = limiting ? (limitAlert ? Int(limit) : 101) : Int(limit)
+        switch rules.check(percent: r.percent, pluggedIn: r.pluggedIn, limit: high, low: Int(lowAlert)) {
+        case .unplug: limiting ? notify("Charged to \(r.percent)%", "Charging has stopped at your limit.") : notify("Battery at \(r.percent)%", "You can unplug the charger now.")
         case .plugIn: notify("Battery at \(r.percent)%", "Time to plug in the charger.")
         case nil: break
         }
@@ -850,9 +959,9 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
 
     private func notify(_ title: String, _ body: String) {
         let c = UNMutableNotificationContent()
-        c.title = title; c.body = body; c.sound = .default
+        c.title = title; c.body = body; c.sound = alertSound == "Default" ? .default : nil
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
-        if !notificationsAllowed { NSSound(named: "Glass")?.play() }
+        if alertSound == "Default" { if !notificationsAllowed { NSSound(named: "Glass")?.play() } } else { Self.play(alertSound) }
     }
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
@@ -866,6 +975,8 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         if heatPaused, r.pluggedIn, !r.charging { return String(format: "Charging paused, battery is %.0f °C", r.celsius) }
         if r.charging { return "Charging" + (time.isEmpty ? "" : time + " to full") }
         if r.pluggedIn {
+            if r.watts < -1 { return "Plugged in, but using the battery" }
+            if sailing, !topping, r.percent > sailLower { return "Sailing on charger power" }
             return limiting && !lifted && r.percent >= Int(limit) - 5 ? "Holding near \(Int(limit))% on charger power" : "Plugged in, not charging"
         }
         return "On battery" + (time.isEmpty ? "" : time + " left")
@@ -1041,11 +1152,11 @@ struct EmberchargeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var m = Monitor.shared
     var body: some Scene {
-        MenuBarExtra {
+        // Hidden from the menu bar, the app still opens its panel when opened again from Applications.
+        MenuBarExtra(isInserted: Binding(get: { m.menuStyle != .hidden }, set: { if !$0 { m.menuStyle = .hidden } })) {
             MainPanel(m: m)
         } label: {
-            Image(nsImage: MenuIcon.image(percent: m.reading.percent, state: m.chargeState))
-            Text("\(m.reading.percent)%")
+            Image(nsImage: MenuIcon.label(style: m.menuStyle, percent: m.reading.percent, minutes: m.reading.minutes, state: m.chargeState))
         }
         .menuBarExtraStyle(.window)
     }
@@ -1234,7 +1345,7 @@ func selfTest() -> Bool {
 
     // Heat guard
     func hot(_ was: Bool, _ c: Double, on: Bool = true, plugged: Bool = true) -> Bool {
-        HeatGuard.paused(was, on: on, pluggedIn: plugged, celsius: c, limit: 38)
+        HeatGuard.paused(was, on: on, pluggedIn: plugged, celsius: c, limit: 38, resume: 35)
     }
     same("heat: 37.9 keeps charging", hot(false, 37.9), false)
     same("heat: 38 pauses", hot(false, 38), true)
@@ -1243,6 +1354,12 @@ func selfTest() -> Bool {
     same("heat: off means never", hot(true, 45, on: false), false)
     same("heat: ends when unplugged", hot(true, 45, plugged: false), false)
     same("heat: ignores a broken sensor", [hot(false, 0), hot(true, 0), hot(false, 327)], [false, true, false])
+    same("heat: carries on at a chosen point", HeatGuard.paused(true, on: true, pluggedIn: true, celsius: 36, limit: 40, resume: 36), false)
+    func cold(_ was: Bool, _ c: Double) -> Bool { HeatGuard.cold(was, on: true, pluggedIn: true, celsius: c, limit: 10) }
+    same("cold: 10.1 keeps charging", cold(false, 10.1), false)
+    same("cold: 10 pauses", cold(false, 10), true)
+    same("cold: stays paused until 13", [cold(true, 12.9), cold(true, 13)], [true, false])
+    same("cold: off when unplugged", HeatGuard.cold(true, on: true, pluggedIn: false, celsius: 5, limit: 10), false)
     let mon2 = Monitor(live: false)
     mon2.installed = true; mon2.heatPaused = true
     same("heat: asks for 50 while paused", mon2.wantedLevel, 50)
@@ -1250,6 +1367,37 @@ func selfTest() -> Bool {
     same("heat: wins over a full charge", mon2.wantedLevel, 50)
     mon2.heatPaused = false
     same("heat: full charge continues afterwards", mon2.wantedLevel, 100)
+
+    // Sailing
+    func sail(_ was: Bool, _ p: Int, _ plugged: Bool = true) -> Bool { Sailing.topping(was, percent: p, pluggedIn: plugged, lower: 70, upper: 80) }
+    same("sail: between the two, plugged in, waits", sail(false, 75), false)
+    same("sail: at the lower point, charges", sail(false, 70), true)
+    same("sail: keeps charging up to the limit", sail(true, 79), true)
+    same("sail: stops at the limit", sail(true, 80), false)
+    same("sail: unplugging resets it", sail(true, 60, false), false)
+    let mon4 = Monitor(live: false)
+    mon4.installed = true; mon4.limiterOn = true; mon4.limit = 80; mon4.sailOn = true; mon4.sailGap = 10; mon4.ready.on = false
+    mon4.reading.pluggedIn = true; mon4.reading.percent = 76; mon4.updateSail()
+    same("sail: asks for the lower point while drifting", mon4.wantedLevel, 70)
+    mon4.reading.percent = 69; mon4.updateSail()
+    same("sail: asks for the limit while topping up", mon4.wantedLevel, 80)
+    mon4.full.start()
+    same("sail: a full charge wins", mon4.wantedLevel, 100)
+    mon4.full.active = false; mon4.limit = 50
+    same("sail: never below 50", [mon4.sailLower, mon4.wantedLevel], [50, 50])
+
+    // Readings and menu bar
+    same("made: six digits", Reading.madeDate(61784013682482, calendar: cal).map { cal.dateComponents([.year, .month, .day], from: $0) },
+         DateComponents(year: 2018, month: 6, day: 27))
+    same("made: packed bits", Reading.madeDate((38 << 9) | (6 << 5) | 27, calendar: cal).map { cal.dateComponents([.year, .month, .day], from: $0) },
+         DateComponents(year: 2018, month: 6, day: 27))
+    same("made: nonsense is skipped", [Reading.madeDate(0), Reading.madeDate(999_999_999_999_999)], [nil, nil])
+    same("menu: ring only has no text", MenuIcon.text(style: .ring, percent: 58, minutes: 194), nil)
+    same("menu: percent", MenuIcon.text(style: .percent, percent: 58, minutes: 194), "58%")
+    same("menu: time left", MenuIcon.text(style: .ringTime, percent: 58, minutes: 194), "3:14")
+    same("menu: time unknown shows percent", MenuIcon.text(style: .ringTime, percent: 58, minutes: nil), "58%")
+    var al = AlertRules()
+    same("alerts: custom low level", [al.check(percent: 31, pluggedIn: false, limit: 101, low: 30), al.check(percent: 30, pluggedIn: false, limit: 101, low: 30)], [nil, .plugIn])
 
     // Above the limit
     let mon3 = Monitor(live: false)
@@ -1351,7 +1499,18 @@ final class PreviewWindow: NSWindow {
         }
     }
     let root: AnyView
-    if a.contains("--settings") { root = AnyView(SettingsView(m: m, height: nil)) }
+    if a.contains("--menu-bar") {   // every menu bar style, as the menu bar draws it
+        root = AnyView(VStack(alignment: .leading, spacing: 10) {
+            ForEach(MenuStyle.allCases.filter { $0 != .hidden }, id: \.self) { s in
+                HStack(spacing: 16) {
+                    Text(s.rawValue).font(.system(size: 12)).foregroundStyle(Palette.soft).frame(width: 130, alignment: .leading)
+                    Image(nsImage: MenuIcon.label(style: s, percent: 58, minutes: 194, state: .battery)).renderingMode(.template).foregroundStyle(Palette.ink)
+                    Image(nsImage: MenuIcon.label(style: s, percent: 80, minutes: nil, state: .holding)).renderingMode(.template).foregroundStyle(Palette.ink)
+                }
+            }
+        }.padding(16).background(Palette.back))
+    }
+    else if a.contains("--settings") { root = AnyView(SettingsView(m: m, height: nil)) }
     else if let p = Page.allCases.first(where: { a.contains("--" + $0.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")) }) {
         root = AnyView(Dashboard(m: m, page: p).frame(width: Dashboard.size.width, height: Dashboard.size.height))
     }
@@ -1372,6 +1531,11 @@ final class PreviewWindow: NSWindow {
         m.hardwareLimit = 80; m.awake = []
         m.mac.memoryFree = 62; m.mac.swapMB = 310; m.mac.storageFree = 212_000_000_000; m.mac.storageTotal = 500_000_000_000
         m.mac.booted = Date() - 5 * 86400
+    }
+    if demo && a.contains("--details") {
+        m.reading.voltage = 11245; m.reading.amperage = -1245; m.reading.watts = -14; m.reading.nowMAh = 3850; m.reading.fullMAh = 6641
+        m.reading.designMAh = 7336; m.reading.celsius = 31.4; m.reading.cycles = 131; m.reading.ratedCycles = 1000
+        m.reading.cells = [3762, 3766, 3761]; m.reading.made = Reading.madeDate(61784013682482)
     }
     if a.contains("--hot") { m.reading.pluggedIn = true; m.reading.celsius = 39; m.reading.watts = 0; m.heatPaused = true }
     settle(0.3)

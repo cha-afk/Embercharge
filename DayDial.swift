@@ -196,7 +196,8 @@ extension Monitor {
         return "Ready by \(t.formatted(f))"
     }
     var heatText: String {
-        reading.charging && reading.measured <= HeatGuard.pauseLevel ? "Warm, but charging can't be paused below 50%" : "Resumes when the battery cools to \(Int(heatLimit - HeatGuard.coolBy)) °C"
+        if reading.charging && reading.measured <= HeatGuard.pauseLevel { return (coldPaused ? "Cold" : "Warm") + ", but charging can't be paused below 50%" }
+        return coldPaused ? "Resumes when the battery warms to \(Int(coldLimit + HeatGuard.warmBy)) °C" : "Resumes when the battery cools to \(Int(heatResume)) °C"
     }
     /// The one thing worth knowing under the status.
     var note: (text: String, warn: Bool) {
@@ -209,14 +210,15 @@ extension Monitor {
         if !limiterOn { return ("No charge limit", false) }
         if full.active { return ("Charging to 100% once" + (reading.pluggedIn ? "" : ". Plug in the charger"), false) }
         if let over = overLimitText { return (over, false) }
-        return (ready.on ? readyText : "Charge limit \(Int(limit))%", false)
+        if ready.on { return (readyText, false) }
+        return (sailing ? "Charges again at \(sailLower)%, up to \(Int(limit))%" : "Charge limit \(Int(limit))%", false)
     }
     /// Apple silicon Macs, and Intel Macs without the control.
     static let noControl = "Charge limit works on Intel MacBooks. On Apple silicon, use System Settings > Battery"
     /// Why the level is above the limit, when it is.
     var overLimitText: String? {
         let r = reading, l = Int(limit)
-        guard limiting, !lifted, !heatPaused, r.percent > l else { return nil }
+        guard limiting, !lifted, !heatPaused, !sailing, r.percent > l else { return nil }
         if !r.pluggedIn { return "Above \(l)% from an earlier charge. It comes down as you use it" }
         return r.percent - l <= ChargeLimit.overshoot ? "A few points over \(l)% is normal on Intel Macs" : "Above \(l)% from an earlier charge. It settles as the Mac uses power"
     }
@@ -347,6 +349,10 @@ struct SettingsView: View {
         }
     }
 
+    private var sailLower: Binding<Double> {
+        Binding(get: { Double(m.sailLower) }, set: { m.sailGap = m.limit - $0 })
+    }
+
     private var level: some View {
         LabeledContent("Level") {
             HStack(spacing: 12) {
@@ -366,6 +372,15 @@ struct SettingsView: View {
                 } else if m.installed {
                     Toggle("Stop charging at a set level", isOn: $m.limiterOn)
                     level
+                    Toggle("Let it drop a little before charging again", isOn: $m.sailOn).disabled(!m.limiterOn)
+                    if m.sailOn && m.limiterOn {
+                        if m.limit >= 55 {
+                            Stepper("Charge again at \(m.sailLower)%", value: sailLower, in: max(50, m.limit - 20)...(m.limit - 5), step: 5)
+                        }
+                        hint(m.limit >= 55
+                             ? "On the charger, the battery drifts down to \(m.sailLower)% before charging back to \(Int(m.limit))%, instead of topping up every small drop. Your Mac runs on charger power in between."
+                             : "Set the level to 55% or more to use this.")
+                    }
                     Toggle("Keep the limit after quitting", isOn: $m.keepAfterQuit).disabled(!m.limiterOn)
                     hint("Your Mac's limit is now \(m.hardwareLimit)%. macOS may show up to \(min(100, m.hardwareLimit + ChargeLimit.overshoot))%, and a little more after sleep.")
                     if m.notApplied { hint("The Mac hasn't accepted the new limit. Embercharge will keep trying.", warn: true) }
@@ -385,20 +400,47 @@ struct SettingsView: View {
                         hint(m.readyText + (m.readyTarget == nil && !m.ready.days.isEmpty ? ". Leave the charger plugged in." : "."))
                     }
                 }
-                Section("Heat pause") {
+                Section("Temperature") {
                     Toggle("Pause charging when the battery is hot", isOn: $m.heatOn)
                     if m.heatOn {
                         Stepper("Pause at \(Int(m.heatLimit)) °C", value: $m.heatLimit, in: 35...45, step: 1)
+                        Stepper("Carry on at \(Int(m.heatResume)) °C", value: $m.heatResume, in: 30...(m.heatLimit - 1), step: 1)
+                    }
+                    Toggle("Don't charge when the battery is cold", isOn: $m.coldOn)
+                    if m.coldOn {
+                        Stepper("At \(Int(m.coldLimit)) °C or colder", value: $m.coldLimit, in: 5...15, step: 1)
+                    }
+                    if m.heatOn || m.coldOn {
                         hint(m.heatPaused ? m.heatText + "." : "The battery is \(Int(m.reading.celsius.rounded())) °C now. Charging can't be paused below 50%.")
                     }
                 }
             }
             Section("General") {
                 Toggle("Open at login", isOn: Binding(get: { m.openAtLogin }, set: { m.setOpenAtLogin($0) }))
+                Picker("Menu bar", selection: $m.menuStyle) {
+                    ForEach(MenuStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                if m.menuStyle == .hidden {
+                    hint("To open Embercharge, open it again from Applications or Spotlight.")
+                }
                 if let e = m.loginError { hint(e, warn: true) }
             }
             Section("Alerts") {
-                Toggle(m.limiting ? "Battery at 20%, or a charger that can't keep up" : "Battery at \(Int(m.limit))% and 20%, or a charger that can't keep up", isOn: $m.alertsOn)
+                Toggle("Battery alerts", isOn: $m.alertsOn)
+                if m.alertsOn {
+                    Stepper("Low battery at \(Int(m.lowAlert))%", value: $m.lowAlert, in: 5...50, step: 5)
+                    if m.limiting {
+                        Toggle("When charging reaches the limit", isOn: $m.limitAlert)
+                    }
+                    Toggle("When the charger goes in or out", isOn: $m.plugAlert)
+                    Picker("Sound", selection: $m.alertSound) {
+                        Text("Default").tag("Default")
+                        Text("None").tag("None")
+                        Divider()
+                        ForEach(Monitor.sounds, id: \.self) { Text($0).tag($0) }
+                    }
+                    hint((m.limiting ? "" : "You'll also hear at \(Int(m.limit))%, so you can unplug. ") + "Embercharge also tells you when a charger can't keep up.")
+                }
                 Toggle("Restart reminder after \(MacHealth.restartAfterDays) days", isOn: $m.restartReminder)
                 if !m.notificationsAllowed {
                     hint("Notifications are off for Embercharge, so you'll only hear a sound. Turn them on in System Settings > Notifications.", warn: true)

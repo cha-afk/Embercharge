@@ -23,7 +23,7 @@
 <td width="50%" valign="top">
 <img src="docs/images/card-limit.jpg" alt="Settings for the charge limit, set to 80%">
 <h4>Charge limit</h4>
-Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. If the level reads a few points over, Embercharge tells you why.
+Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. Let it sail down to a lower level before charging again, so it isn't topped up for every small drop.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/card-full.jpg" alt="Settings for Ready by, set to 07:30 on weekdays">
@@ -34,8 +34,8 @@ Rest at your limit, then reach 100% before you leave, on the days you choose.
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/card-heat.jpg" alt="Settings for pausing at 38 °C">
-<h4>Heat pause</h4>
-Charging pauses when the battery gets hot and carries on once it has cooled down.
+<h4>Temperature pause</h4>
+Charging pauses when the battery gets too hot, or too cold, and carries on at the temperature you choose.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/card-health.jpg" alt="A chart of battery health over three months, at 89%">
@@ -62,7 +62,7 @@ How much each night cost, and what probably kept waking your Mac.
 </tr>
 </table>
 
-**Also inside:** a charger check that warns you when your charger can't keep up, a low battery alert, and a quick look at memory, storage and your last restart.
+**Also inside:** a charger check that warns you when your charger can't keep up, alerts with your own levels and sound, a details page with voltage, current, each cell and the charger's figures, a menu bar that shows what you choose, and a quick look at memory, storage and your last restart.
 
 <br>
 
@@ -109,7 +109,7 @@ cd Embercharge
 <summary><b>Will it work on my Mac?</b></summary>
 <br>
 
-| Your Mac | Readings and charts | Charge limit, Ready by, Heat pause |
+| Your Mac | Readings and charts | Charge limit, Ready by, temperature pauses |
 |---|---|---|
 | 15-inch MacBook Pro, 2019 | Works | Works |
 | Other Intel MacBooks | Should work, untested | Should work, untested |
