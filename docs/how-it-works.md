@@ -2,11 +2,11 @@
 
 [Back to the README](../README.md)
 
-VoltKeeper is a SwiftUI app with a small C helper. It has no dependencies beyond macOS.
+Embercharge is a SwiftUI app with a small C helper. It has no dependencies beyond macOS.
 
 ```mermaid
 flowchart LR
-    App["VoltKeeper.app<br>runs as you"] -- "writes a number, 50 to 100" --> File["limit file"]
+    App["Embercharge.app<br>runs as you"] -- "writes a number, 50 to 100" --> File["limit file"]
     File -- "launchd notices the change" --> Helper["helper<br>runs as root for a moment"]
     Helper -- "sets BCLM" --> SMC["battery controller (SMC)"]
     SMC -- "reads the level back" --> App
@@ -16,7 +16,7 @@ flowchart LR
 
 | File | What is in it |
 |---|---|
-| `VoltKeeper.swift` | Readings, charge rules, history, the report, self-tests and the command-line modes |
+| `Embercharge.swift` | Readings, charge rules, history, the report, self-tests and the command-line modes |
 | `DayDial.swift` | Colors, the 24-hour dial, the panel and Settings |
 | `Dashboard.swift` | The dashboard window, its charts and the menu bar icon |
 | `smc.c`, `smc.h` | Read and set the maximum charge level (SMC key `BCLM`) |
@@ -30,7 +30,7 @@ flowchart LR
 Only root can change the charge level, so a separate helper does that one thing.
 
 - **It doesn't stay running.** launchd starts it when the limit file changes and every 2 minutes, and it exits right away.
-- **Its only input is one number.** It reads `/Library/Application Support/VoltKeeper/limit` and ignores anything but a whole number from 50 to 100. It also refuses links and anything that isn't a regular file.
+- **Its only input is one number.** It reads `/Library/Application Support/Embercharge/limit` and ignores anything but a whole number from 50 to 100. It also refuses links and anything that isn't a regular file.
 - **You own the file, but root owns its folder.** The app can change the number, but can't replace the file with something else. Any program running as you can change that number too. The most it can do is move your charge limit between 50 and 100.
 - **It checks its work.** After writing the level it reads it back.
 - **Removing it resets the level to 100** before any file is deleted.
@@ -38,9 +38,9 @@ Only root can change the charge level, so a separate helper does that one thing.
 Installed files:
 
 ```
-/Library/PrivilegedHelperTools/local.voltkeeper.helper
-/Library/LaunchDaemons/local.voltkeeper.helper.plist
-/Library/Application Support/VoltKeeper/limit
+/Library/PrivilegedHelperTools/local.embercharge.helper
+/Library/LaunchDaemons/local.embercharge.helper.plist
+/Library/Application Support/Embercharge/limit
 ```
 
 ## Which level wins
@@ -58,7 +58,7 @@ The helper is the only part that runs as root. Read the [security note](../SECUR
 
 ## What it saves
 
-All of it is in `~/Library/Application Support/VoltKeeper/`:
+All of it is in `~/Library/Application Support/Embercharge/`:
 
 | File | Contents | Kept |
 |---|---|---|
@@ -67,7 +67,7 @@ All of it is in `~/Library/Application Support/VoltKeeper/`:
 | `sessions.json` | Time on battery, power used and busiest apps | Last 100 |
 | `sleeps.json` | Charge lost and what woke the Mac | Last 60 |
 
-Settings are in the `local.voltkeeper` preferences. The first sessions, sleeps and health rows appear as they happen, so a file can be missing at first.
+Settings are in the `local.embercharge` preferences. The first sessions, sleeps and health rows appear as they happen, so a file can be missing at first.
 
 ## Build and test
 
@@ -75,10 +75,10 @@ Settings are in the `local.voltkeeper` preferences. The first sessions, sleeps a
 ./build.sh
 ```
 
-Builds `VoltKeeper.app` in this folder, for both Intel and Apple silicon. It takes about two minutes. Add `install` to replace the copy in Applications and reopen it.
+Builds `Embercharge.app` in this folder, for both Intel and Apple silicon. It takes about two minutes. Add `install` to replace the copy in Applications and reopen it.
 
 ```bash
-VoltKeeper.app/Contents/MacOS/VoltKeeper --test
+Embercharge.app/Contents/MacOS/Embercharge --test
 ```
 
 Runs the self-tests. Run them after every change. They use made-up readings and don't touch the charge limit.
@@ -102,5 +102,5 @@ Other modes, run the same way:
 ## Good to know before sharing the app
 
 - The app is signed only for the Mac that builds it. To give others a ready-made copy you need an Apple Developer account to sign and notarize it. Building from source avoids that.
-- The helper can be tested without changing anything: `voltkeeper-helper --parse <file>` prints the level it would accept, or `-1`.
+- The helper can be tested without changing anything: `embercharge-helper --parse <file>` prints the level it would accept, or `-1`.
 - Not yet confirmed in everyday use: the sleep report after a real night, "Ready by" across a real sleep and Heat pause pausing a really hot battery. Their rules are covered by the self-tests.

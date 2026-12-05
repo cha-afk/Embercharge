@@ -352,7 +352,7 @@ struct SleepPage: View {
         let all = Array(m.sleeps.filter { $0.verdict != .charger }.suffix(20))
         VStack(alignment: .leading, spacing: 0) {
             if all.isEmpty {
-                Headline(figure: "No sleeps yet", caption: "Let your Mac sleep unplugged for 30 minutes or more, with VoltKeeper running")
+                Headline(figure: "No sleeps yet", caption: "Let your Mac sleep unplugged for 30 minutes or more, with Embercharge running")
             } else {
                 let i = min(all.count - 1, pointed ?? chosen ?? all.count - 1), s = all[i], high = s.verdict == .high || s.verdict == .raised
                 Headline(figure: "\(s.drop)%", caption: "Lost in \(span(s.end.timeIntervalSince(s.start))), until "

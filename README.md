@@ -1,8 +1,8 @@
-<a href="#install"><img src="docs/images/hero.jpg" alt="VoltKeeper: your battery's whole day, on one dial. Stop charging where you choose. See where the rest went."></a>
+<a href="#install"><img src="docs/images/hero.jpg" alt="Embercharge: your battery's whole day, on one dial. Stop charging where you choose. See where the rest went."></a>
 
 <div align="center">
 
-# VoltKeeper
+# Embercharge
 
 **The menu bar battery app for Intel MacBooks**
 
@@ -23,7 +23,7 @@
 <td width="50%" valign="top">
 <img src="docs/images/card-limit.jpg" alt="Settings for the charge limit, set to 80%">
 <h4>Charge limit</h4>
-Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. If the level reads a few points over, VoltKeeper tells you why.
+Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. If the level reads a few points over, Embercharge tells you why.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/card-full.jpg" alt="Settings for Ready by, set to 07:30 on weekdays">
@@ -88,17 +88,17 @@ You build it on your own Mac, which takes about a minute.
 xcode-select --install
 ```
 
-**2.** Download, build and open VoltKeeper:
+**2.** Download, build and open Embercharge:
 
 ```bash
-git clone https://github.com/cha-afk/VoltKeeper.git
-cd VoltKeeper
+git clone https://github.com/cha-afk/Embercharge.git
+cd Embercharge
 ./build.sh install
 ```
 
 **3.** Click the ring in the menu bar, then **Set up charge limit…**. macOS asks for your password once, to install [a small helper](docs/how-it-works.md#the-helper).
 
-VoltKeeper opens at login from then on. You can turn that off in **Settings > General**.
+Embercharge opens at login from then on. You can turn that off in **Settings > General**.
 
 <details>
 <summary><b>Will it work on my Mac?</b></summary>
@@ -110,7 +110,7 @@ VoltKeeper opens at login from then on. You can turn that off in **Settings > Ge
 | Other Intel MacBooks | Should work, untested | Should work, untested |
 | Apple silicon | Should work, untested | Use macOS's own limit instead |
 
-Apple silicon Macs don't have the battery control these three features use. On macOS 26.4 or later they have a built-in limit in **System Settings > Battery**, and VoltKeeper points you there. The app itself runs natively on both chip types.
+Apple silicon Macs don't have the battery control these three features use. On macOS 26.4 or later they have a built-in limit in **System Settings > Battery**, and Embercharge points you there. The app itself runs natively on both chip types.
 
 </details>
 
@@ -131,8 +131,8 @@ Your settings and history are kept.
 <br>
 
 1. In **Settings**, next to **Charge limit helper**, click **Remove…**. Do this first: it puts the limit back to 100%, and a limit left behind stays in your Mac.
-2. Quit VoltKeeper and delete it from Applications.
-3. To delete your history too, remove the `VoltKeeper` folder in `~/Library/Application Support`.
+2. Quit Embercharge and delete it from Applications.
+3. To delete your history too, remove the `Embercharge` folder in `~/Library/Application Support`.
 
 </details>
 
@@ -140,7 +140,7 @@ Your settings and history are kept.
 
 ## Your data stays yours
 
-VoltKeeper never goes online. Your history is a few small files on your Mac, and the battery report leaves out your name and serial number. The helper that sets the limit accepts one thing only: a number from 50 to 100. [See exactly how it works](docs/how-it-works.md), or read the [security note](SECURITY.md).
+Embercharge never goes online. Your history is a few small files on your Mac, and the battery report leaves out your name and serial number. The helper that sets the limit accepts one thing only: a number from 50 to 100. [See exactly how it works](docs/how-it-works.md), or read the [security note](SECURITY.md).
 
 ## License
 

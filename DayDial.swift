@@ -361,14 +361,14 @@ struct SettingsView: View {
         Form {
             Section("Charge limit") {
                 if m.hardwareLimit < 0 {
-                    hint(Monitor.noControl + ". VoltKeeper still alerts you at the level below.")
+                    hint(Monitor.noControl + ". Embercharge still alerts you at the level below.")
                     level
                 } else if m.installed {
                     Toggle("Stop charging at a set level", isOn: $m.limiterOn)
                     level
                     Toggle("Keep the limit after quitting", isOn: $m.keepAfterQuit).disabled(!m.limiterOn)
                     hint("Your Mac's limit is now \(m.hardwareLimit)%. macOS may show up to \(min(100, m.hardwareLimit + ChargeLimit.overshoot))%, and a little more after sleep.")
-                    if m.notApplied { hint("The Mac hasn't accepted the new limit. VoltKeeper will keep trying.", warn: true) }
+                    if m.notApplied { hint("The Mac hasn't accepted the new limit. Embercharge will keep trying.", warn: true) }
                 } else {
                     LabeledContent("Not set up") { Button(m.settingUp ? "Setting up…" : "Set up…") { m.setup("install") }.disabled(m.settingUp) }
                     level
@@ -401,13 +401,13 @@ struct SettingsView: View {
                 Toggle(m.limiting ? "Battery at 20%, or a charger that can't keep up" : "Battery at \(Int(m.limit))% and 20%, or a charger that can't keep up", isOn: $m.alertsOn)
                 Toggle("Restart reminder after \(MacHealth.restartAfterDays) days", isOn: $m.restartReminder)
                 if !m.notificationsAllowed {
-                    hint("Notifications are off for VoltKeeper, so you'll only hear a sound. Turn them on in System Settings > Notifications.", warn: true)
+                    hint("Notifications are off for Embercharge, so you'll only hear a sound. Turn them on in System Settings > Notifications.", warn: true)
                 }
             }
             if m.installed {
                 Section {
                     LabeledContent("Charge limit helper") { Button("Remove…") { m.setup("uninstall") }.disabled(m.settingUp) }
-                    hint("Puts the limit back to 100% and removes the helper. Do this before deleting VoltKeeper.")
+                    hint("Puts the limit back to 100% and removes the helper. Do this before deleting Embercharge.")
                 }
             }
         }
@@ -435,7 +435,7 @@ struct SettingsView: View {
         case .settings: let h = NSHostingController(rootView: SettingsView(m: .shared)); h.sizingOptions = .preferredContentSize; host = h
         }
         let w = NSWindow(contentViewController: host)
-        w.title = kind == .panel ? "VoltKeeper" : kind == .dashboard ? "VoltKeeper dashboard" : "VoltKeeper settings"
+        w.title = kind == .panel ? "Embercharge" : kind == .dashboard ? "Embercharge dashboard" : "Embercharge settings"
         w.styleMask = [.titled, .closable]
         if kind == .dashboard {
             w.styleMask.formUnion([.resizable, .miniaturizable, .fullSizeContentView])

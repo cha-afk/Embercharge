@@ -149,8 +149,8 @@ enum HeatGuard {
 }
 
 enum Limiter {
-    static let request = "/Library/Application Support/VoltKeeper/limit"
-    static let tool = "/Library/PrivilegedHelperTools/local.voltkeeper.helper"
+    static let request = "/Library/Application Support/Embercharge/limit"
+    static let tool = "/Library/PrivilegedHelperTools/local.embercharge.helper"
 
     static var installed: Bool {
         FileManager.default.isExecutableFile(atPath: tool) && FileManager.default.isWritableFile(atPath: request)
@@ -170,7 +170,7 @@ enum Limiter {
         let p = Process(), err = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", "on run argv",
-                       "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv & \" \" & quoted form of item 3 of argv with prompt \"VoltKeeper wants to \" & item 2 of argv & \" its charge limit helper.\" with administrator privileges",
+                       "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv & \" \" & quoted form of item 3 of argv with prompt \"Embercharge wants to \" & item 2 of argv & \" its charge limit helper.\" with administrator privileges",
                        "-e", "end run", script, action, String(getuid())]
         p.standardError = err
         p.standardOutput = FileHandle.nullDevice
@@ -192,7 +192,7 @@ struct Sample: Identifiable, Equatable {
 struct History {
     static let file: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("VoltKeeper")
+            .appendingPathComponent("Embercharge")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("history.csv")
     }()
@@ -1027,7 +1027,7 @@ struct ReportPage: View {
                 }
             }
             Spacer(minLength: 0)
-            Text("Made with VoltKeeper from this Mac's own battery readings. Capacity can vary by a few points from day to day. To check it yourself, open System Settings > Battery, or System Information > Power, on the Mac.")
+            Text("Made with Embercharge from this Mac's own battery readings. Capacity can vary by a few points from day to day. To check it yourself, open System Settings > Battery, or System Information > Power, on the Mac.")
                 .font(.system(size: 10)).foregroundStyle(grey).fixedSize(horizontal: false, vertical: true)
         }
         .font(.system(size: 13)).foregroundStyle(Color.black)
@@ -1037,7 +1037,7 @@ struct ReportPage: View {
     }
 }
 
-struct VoltKeeperApp: App {
+struct EmberchargeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var m = Monitor.shared
     var body: some Scene {
@@ -1402,6 +1402,6 @@ final class PreviewWindow: NSWindow {
             exit(BatteryReport.make(reading: r, days: days, condition: BatteryReport.readCondition()).write(to: URL(fileURLWithPath: a[i + 1])) ? 0 : 1)
         }
         if let i = a.firstIndex(of: "--snapshot"), a.count > i + 1 { snapshot(to: a[i + 1], options: a); return }
-        VoltKeeperApp.main()
+        EmberchargeApp.main()
     }
 }

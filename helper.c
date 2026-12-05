@@ -7,7 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define REQUEST "/Library/Application Support/VoltKeeper/limit"
+#define REQUEST "/Library/Application Support/Embercharge/limit"
 
 static int parse(const char *path) {
     char b[8];

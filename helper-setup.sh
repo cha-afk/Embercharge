@@ -1,17 +1,17 @@
 #!/bin/bash
-# Run as root by VoltKeeper: helper-setup.sh install <user id> | uninstall
+# Run as root by Embercharge: helper-setup.sh install <user id> | uninstall
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-LABEL=local.voltkeeper.helper
+LABEL=local.embercharge.helper
 TOOL=/Library/PrivilegedHelperTools/$LABEL
 PLIST=/Library/LaunchDaemons/$LABEL.plist
-DIR="/Library/Application Support/VoltKeeper"
+DIR="/Library/Application Support/Embercharge"
 [ "$(id -u)" = 0 ] || { echo "Needs administrator rights." >&2; exit 1; }
 
 case "${1:-}" in
 install)
   [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Missing user id." >&2; exit 1; }
-  SRC="$(cd "$(dirname "$0")/../Helpers" && pwd)/voltkeeper-helper"
+  SRC="$(cd "$(dirname "$0")/../Helpers" && pwd)/embercharge-helper"
   launchctl bootout "system/$LABEL" 2>/dev/null || true
   mkdir -p /Library/PrivilegedHelperTools
   install -o root -g wheel -m 755 "$SRC" "$TOOL"

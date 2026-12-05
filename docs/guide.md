@@ -42,7 +42,7 @@ A session starts when you unplug and ends when you plug in again. Sessions under
 
 ![The Sleep page](images/sleep.jpg)
 
-VoltKeeper records sleeps of 30 minutes or more. Losing up to 0.7% an hour is normal. Above that, it looks in your Mac's own power log for what kept waking it and names the most likely cause.
+Embercharge records sleeps of 30 minutes or more. Losing up to 0.7% an hour is normal. Above that, it looks in your Mac's own power log for what kept waking it and names the most likely cause.
 
 **Keeping your Mac awake now** lists apps that have stopped your Mac from sleeping for 10 minutes or more.
 
@@ -70,7 +70,7 @@ Memory, storage and the time since the last restart.
 |---|---|
 | **Stop charging at a set level** | Turns the limit on or off |
 | **Level** | 50% to 100%, in steps of 5. 80% is a good everyday choice. |
-| **Keep the limit after quitting** | Off: quitting VoltKeeper puts the limit back to 100%. On: the limit stays. |
+| **Keep the limit after quitting** | Off: quitting Embercharge puts the limit back to 100%. On: the limit stays. |
 
 The percentage macOS shows can end up a few points above your level. That is normal.
 
@@ -80,7 +80,7 @@ The percentage macOS shows can end up a few points above your level. That is nor
 
 Your Mac stays at the limit and finishes charging before the time you set, on the days you choose. Leave the charger plugged in.
 
-An app can't do anything while the Mac sleeps. If the time is within 12 hours when your Mac goes to sleep on the charger, VoltKeeper lifts the limit right then, so the battery may be full earlier than you asked.
+An app can't do anything while the Mac sleeps. If the time is within 12 hours when your Mac goes to sleep on the charger, Embercharge lifts the limit right then, so the battery may be full earlier than you asked.
 
 ### Heat pause
 
@@ -88,7 +88,7 @@ Pauses charging when the battery reaches the temperature you set, and starts aga
 
 ### General
 
-**Open at login** is on after you first open VoltKeeper from Applications. Leave it on: the charge limit only follows "Charge to 100%", Ready by and Heat pause while the app is running.
+**Open at login** is on after you first open Embercharge from Applications. Leave it on: the charge limit only follows "Charge to 100%", Ready by and Heat pause while the app is running.
 
 ### Alerts
 
@@ -113,9 +113,9 @@ macOS's own **Optimized Battery Charging** can hold the battery at 80% for a whi
 
 | What you see | What to do |
 |---|---|
-| **The ring isn't in the menu bar** | Open VoltKeeper from Applications. On a full menu bar macOS can hide icons, so quit another menu bar app and look again. A full-screen app hides the whole menu bar. |
+| **The ring isn't in the menu bar** | Open Embercharge from Applications. On a full menu bar macOS can hide icons, so quit another menu bar app and look again. A full-screen app hides the whole menu bar. |
 | **Plugged in, not charging** | Normal when the battery is near your limit. If it is well below, click **Charge to 100%**. Still nothing after a minute or two? Then the limit isn't the cause: try another port, cable and socket. |
 | **The battery drops while plugged in** | The charger may be too weak or badly connected. Look at the charger check on **Today**, then try another port or cable. |
 | **The limit isn't applied** | Wait 20 seconds. If it stays that way, remove the helper in Settings and set it up again. |
-| **Sleep or Sessions is empty** | These pages fill up as you use your Mac with VoltKeeper open. |
-| **No alerts appear** | Allow VoltKeeper in **System Settings > Notifications**. |
+| **Sleep or Sessions is empty** | These pages fill up as you use your Mac with Embercharge open. |
+| **No alerts appear** | Allow Embercharge in **System Settings > Notifications**. |

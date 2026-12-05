@@ -1,13 +1,13 @@
 # Security
 
-VoltKeeper changes one setting in your Mac's battery controller, and needs root for that. This note says exactly what runs with which rights, so you can judge it yourself.
+Embercharge changes one setting in your Mac's battery controller, and needs root for that. This note says exactly what runs with which rights, so you can judge it yourself.
 
 ## What runs as root
 
 Only the helper: `helper.c` and `smc.c`, about 100 lines of C.
 
 - **When it runs:** launchd starts it when the limit file changes and every 2 minutes. It applies the level, then exits.
-- **What it reads:** one file, `/Library/Application Support/VoltKeeper/limit`.
+- **What it reads:** one file, `/Library/Application Support/Embercharge/limit`.
 - **What it accepts:** a whole number from 50 to 100. Anything else is ignored. It refuses links and anything that isn't a regular file.
 - **What it changes:** one battery controller key, `BCLM`, the maximum charge level. It reads it back to check.
 - **Removing it** sets the level back to 100 before any file is deleted.
@@ -20,11 +20,11 @@ You own the limit file, so the app can change it without a password. That also m
 
 It cannot do anything else through the helper: no other values, files or commands. The worst case is a battery that stops charging at 50%, or charges to 100%. If a harmful program runs as you, it can already do far more than that.
 
-Two other battery apps had serious bugs in 2025 (CVE-2025-1078 in AlDente and CVE-2025-9815 in batteryKid) because their root helpers accepted commands from any app. VoltKeeper's helper takes no commands, only the one number.
+Two other battery apps had serious bugs in 2025 (CVE-2025-1078 in AlDente and CVE-2025-9815 in batteryKid) because their root helpers accepted commands from any app. Embercharge's helper takes no commands, only the one number.
 
 ## What's planned
 
-- Move the helper to Apple's `SMAppService` and only accept requests from VoltKeeper's own signature. This needs a Developer ID.
+- Move the helper to Apple's `SMAppService` and only accept requests from Embercharge's own signature. This needs a Developer ID.
 - Signed and notarized releases.
 
 ## Reporting a problem
