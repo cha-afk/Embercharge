@@ -48,10 +48,11 @@ Installed files:
 The app asks for one level at a time, picked in this order:
 
 1. A temperature pause, hot or cold: **50**
-2. "Charge to 100%" or "Ready by" is active: **100**
-3. Sailing is on and the battery is above the lower level: **the lower level**. The Mac doesn't drain the battery down to it, it only stops charging, so the level drifts down slowly as you use it. Once it reaches the lower level, the app asks for your level until the battery is back there.
-4. The limit is on: **your level**
-5. Otherwise: **100**
+2. A calibration: **100** while filling and holding, **50** while running down, so plugging in doesn't top it up
+3. "Charge to 100%" or "Ready by" is active: **100**
+4. Sailing is on and the battery is above the lower level: **the lower level**. The Mac doesn't drain the battery down to it, it only stops charging, so the level drifts down slowly as you use it. Once it reaches the lower level, the app asks for your level until the battery is back there.
+5. The limit is on: **your level**
+6. Otherwise: **100**
 
 ## Security
 

@@ -62,7 +62,7 @@ How much each night cost, and what probably kept waking your Mac.
 </tr>
 </table>
 
-**Also inside:** a charger check that warns you when your charger can't keep up, alerts with your own levels and sound, a details page with voltage, current, each cell and the charger's figures, a menu bar that shows what you choose, and a quick look at memory, storage and your last restart.
+**Also inside:** a calibration helper, `embercharge://` links for Shortcuts, a keyboard shortcut, a charger check that warns you when your charger can't keep up, alerts with your own levels and sound, a details page with voltage, current, each cell and the charger's figures, a menu bar that shows what you choose, and a quick look at memory, storage and your last restart.
 
 <br>
 

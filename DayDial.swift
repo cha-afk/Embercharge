@@ -208,6 +208,7 @@ extension Monitor {
         if let setupError { return (setupError, true) }
         if notApplied { return ("The Mac hasn't accepted the new limit yet", true) }
         if heatPaused { return (heatText, true) }
+        if let c = calibration { return (calibrationText(c), false) }
         if case .draining = chargerVerdict { return ("This charger can't keep up right now", true) }
         if hardwareLimit < 0 { return (Self.noControl, false) }
         if !installed { return ("Charge limit isn't set up", false) }
@@ -216,6 +217,13 @@ extension Monitor {
         if let over = overLimitText { return (over, false) }
         if ready.on { return (readyText, false) }
         return (sailing ? "Charges again at \(sailLower)%, up to \(Int(limit))%" : "Charge limit \(Int(limit))%", false)
+    }
+    func calibrationText(_ c: Calibration) -> String {
+        switch c.step {
+        case .fill: return "Calibrating: charging to 100%" + (reading.pluggedIn ? "" : ". Plug in the charger")
+        case .hold: return "Calibrating: keep the charger in until " + (c.since + Calibration.holdFor).formatted(date: .omitted, time: .shortened)
+        case .drain: return reading.pluggedIn ? "Calibrating: unplug and use it down to \(Calibration.low)%" : "Calibrating: use it on battery down to \(Calibration.low)%"
+        }
     }
     /// Apple silicon Macs, and Intel Macs without the control.
     static let noControl = "Charge limit works on Intel MacBooks. On Apple silicon, use System Settings > Battery"
@@ -255,7 +263,9 @@ struct QuietButton: ButtonStyle {
 struct MainAction: View {
     @ObservedObject var m: Monitor
     @ViewBuilder private var button: some View {
-        if m.hardwareLimit >= 0 {
+        if m.calibration != nil {
+            Button("Stop calibrating") { m.calibration = nil }
+        } else if m.hardwareLimit >= 0 {
             if !m.installed {
                 Button(m.settingUp ? "Setting up…" : "Set up charge limit…") { m.setup("install") }.disabled(m.settingUp)
             } else if !m.limiterOn {
@@ -424,6 +434,7 @@ struct SettingsView: View {
                 Picker("Menu bar", selection: $m.menuStyle) {
                     ForEach(MenuStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
+                Toggle("Open the panel with ⌥⌘E", isOn: $m.hotKeyOn)
                 if m.menuStyle == .hidden {
                     hint("To open Embercharge, open it again from Applications or Spotlight.")
                 }
@@ -446,6 +457,7 @@ struct SettingsView: View {
                     hint((m.limiting ? "" : "You'll also hear at \(Int(m.limit))%, so you can unplug. ") + "Embercharge also tells you when a charger can't keep up.")
                 }
                 Toggle("Restart reminder after \(MacHealth.restartAfterDays) days", isOn: $m.restartReminder)
+                Toggle("Calibration reminder every 30 days", isOn: $m.calibrationReminder)
                 if !m.notificationsAllowed {
                     hint("Notifications are off for Embercharge, so you'll only hear a sound. Turn them on in System Settings > Notifications.", warn: true)
                 }

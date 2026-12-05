@@ -441,6 +441,14 @@ struct HealthPage: View {
                     Button("Save battery report…") { m.saveReport() }
                     Prose("A one-page PDF to share, without your name or serial number.")
                     if let e = m.reportError { Prose(e, warn: true) }
+                    if let c = m.calibration {
+                        Button("Stop calibrating") { m.calibration = nil }
+                        Prose(m.calibrationText(c) + ".")
+                    } else {
+                        Button("Calibrate battery") { m.startCalibration() }
+                        Prose("Fills it, holds it full for an hour, then you run it down to \(Calibration.low)% on battery. Once a month keeps the percentage accurate."
+                              + (m.lastCalibration.map { " Last done " + $0.formatted(date: .abbreviated, time: .omitted) + "." } ?? ""))
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

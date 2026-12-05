@@ -18,6 +18,8 @@ The app itself runs as you, with no special rights. It makes no network connecti
 
 You own the limit file, so the app can change it without a password. That also means **any program running as you can change your charge limit**, within 50 to 100%.
 
+The same goes for the `embercharge://` links: any app, or a web page you allow to open Embercharge, can use them to change the limit, charge to 100% or start a calibration. They can't do anything else, and the level stays within 50 to 100%.
+
 It cannot do anything else through the helper: no other values, files or commands. The worst case is a battery that stops charging at 50%, or charges to 100%. If a harmful program runs as you, it can already do far more than that.
 
 Two other battery apps had serious bugs in 2025 (CVE-2025-1078 in AlDente and CVE-2025-9815 in batteryKid) because their root helpers accepted commands from any app. Embercharge's helper takes no commands, only the one number.

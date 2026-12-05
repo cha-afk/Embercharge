@@ -3,8 +3,9 @@
 [Back to the README](../README.md)
 
 - [Panel](#panel)
-- [Dashboard](#dashboard): [Today](#today), [Sessions](#sessions), [Sleep](#sleep), [Battery health](#battery-health), [Mac](#mac)
+- [Dashboard](#dashboard): [Today](#today), [Sessions](#sessions), [Sleep](#sleep), [Battery health](#battery-health), [Details](#details), [Mac](#mac)
 - [Settings](#settings): [Charge limit](#charge-limit), [Ready by](#ready-by), [Temperature](#temperature), [General](#general), [Alerts](#alerts)
+- [Shortcuts and links](#shortcuts-and-links)
 - [Why the level can be above your limit](#why-the-level-can-be-above-your-limit)
 - [When something looks wrong](#when-something-looks-wrong)
 
@@ -53,6 +54,15 @@ Embercharge records sleeps of 30 minutes or more. Losing up to 0.7% an hour is n
 How much the battery holds compared with when it was new, with one averaged reading a day. Small ups and downs are normal, so look at the trend over months.
 
 **Save battery report…** makes a one-page PDF, useful when you sell your Mac. It leaves out your name and serial number.
+
+**Calibrate battery** keeps the percentage macOS shows accurate. It doesn't change how much the battery really holds. About once a month:
+
+1. Embercharge lifts the limit and charges to 100%. Plug in the charger.
+2. It keeps the battery full for an hour.
+3. It tells you to unplug. Use your Mac on battery down to 15%.
+4. Plug in again. Embercharge goes back to your usual limit.
+
+The panel says which step you're on, and a notification tells you when to move on. **Stop calibrating**, in the panel or on this page, ends it at any time. If you plug in during step 3, the battery doesn't charge until it's done.
 
 ### Details
 
@@ -103,6 +113,8 @@ Either pause It can't pause below 50%, because that is the lowest level the help
 
 ![Menu bar styles](images/menu-bar-styles.png)
 
+**Open the panel with ⌥⌘E** works from any app. It's off to start with.
+
 **Menu bar** chooses what shows there: the ring and percent, the ring only, the percent only, the ring and time left, or nothing. When it's hidden, open Embercharge again from Applications or Spotlight to see the panel.
 
 ### Alerts
@@ -113,6 +125,22 @@ Either pause It can't pause below 50%, because that is the lowest level the help
 - **When the charger goes in or out.**
 - **Sound**: the default notification sound, none, or one of the Mac's own sounds. Choosing one plays it.
 - **Restart reminder after 14 days**, then at most once a week.
+- **Calibration reminder every 30 days**, then at most once a week until you calibrate. Off to start with.
+
+## Shortcuts and links
+
+Embercharge answers to links that start with `embercharge://`. In the Shortcuts app, use the **Open URLs** action with one of them. They also work from Terminal with `open`, and from launchers such as Raycast or Alfred.
+
+| Link | What it does |
+|---|---|
+| `embercharge://charge-full` | Charges to 100% once, like the button in the panel |
+| `embercharge://limit/80` | Turns the limit on at 80%. Any level from 50 to 100. |
+| `embercharge://limit/on` and `embercharge://limit/off` | Turns the limit on or off |
+| `embercharge://calibrate` | Starts a calibration |
+| `embercharge://stop` | Ends "Charge to 100%" or a calibration, back to your limit |
+| `embercharge://panel`, `embercharge://dashboard`, `embercharge://settings` | Opens that window |
+
+For example, a Shortcuts automation could charge to 100% the evening before a trip.
 
 ## Why the level can be above your limit
 

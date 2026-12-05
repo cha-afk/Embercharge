@@ -6,6 +6,7 @@ import IOKit.pwr_mgt
 import UserNotifications
 import UniformTypeIdentifiers
 import ServiceManagement
+import Carbon.HIToolbox
 
 // MARK: - Battery readings (read-only)
 
@@ -129,6 +130,84 @@ struct FullCharge {            // "charge to 100% once"
             sawCharger = true
             if percent >= 100 { active = false }
         } else if sawCharger { active = false }
+    }
+}
+
+/// Calibration, about once a month: charge to 100%, keep it full for an hour, then use it on battery down to 15%.
+/// It keeps the percentage macOS shows accurate. It doesn't change how much the battery really holds.
+struct Calibration: Codable, Equatable {
+    enum Step: String, Codable { case fill, hold, drain }
+    var step = Step.fill
+    var since = Date()
+
+    static let holdFor = 3600.0
+    static let low = 15
+    static let every = 30 * 86400.0
+
+    /// What comes next, or nil once it's finished.
+    func next(percent: Int, pluggedIn: Bool, now: Date) -> Calibration? {
+        switch step {
+        case .fill: return pluggedIn && percent >= 100 ? Calibration(step: .hold, since: now) : self
+        case .hold:   // unplugged early still counts: it was full
+            return !pluggedIn || now.timeIntervalSince(since) >= Self.holdFor ? Calibration(step: .drain, since: now) : self
+        case .drain: return !pluggedIn && percent <= Self.low ? nil : self
+        }
+    }
+    /// Full while filling and holding. While running down, plugging in shouldn't top it up again.
+    var level: Int { step == .drain ? HeatGuard.pauseLevel : 100 }
+
+    static func due(last: Date?, lastReminder: Date?, now: Date) -> Bool {
+        if let last, now.timeIntervalSince(last) < every { return false }
+        if let lastReminder, now.timeIntervalSince(lastReminder) < 7 * 86400 { return false }
+        return true
+    }
+}
+
+/// Links such as embercharge://charge-full, for Shortcuts, Terminal or launchers.
+enum Command: Equatable {
+    case chargeFull, limit(Int), limitOn, limitOff, calibrate, stop, panel, dashboard, settings
+
+    init?(_ url: URL) {
+        guard url.scheme?.lowercased() == "embercharge", let host = url.host?.lowercased() else { return nil }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        switch host {
+        case "charge-full": self = .chargeFull
+        case "calibrate": self = .calibrate
+        case "stop": self = .stop
+        case "panel", "open": self = .panel
+        case "dashboard": self = .dashboard
+        case "settings": self = .settings
+        case "limit":
+            let value = parts.first ?? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "level" }?.value
+            switch value?.lowercased() {
+            case "on": self = .limitOn
+            case "off": self = .limitOff
+            case let v?: guard let n = Int(v), (1...100).contains(n) else { return nil }; self = .limit(min(100, max(50, n)))
+            case nil: return nil
+            }
+        default: return nil
+        }
+    }
+}
+
+/// A keyboard shortcut that works in any app: Option-Command-E opens the panel.
+enum HotKey {
+    nonisolated(unsafe) static var action: (() -> Void)?
+    nonisolated(unsafe) private static var ref: EventHotKeyRef?
+    nonisolated(unsafe) private static var handler: EventHandlerRef?
+
+    static func set(_ on: Bool) {
+        if let ref { UnregisterEventHotKey(ref); self.ref = nil }
+        guard on else { return }
+        if handler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+                DispatchQueue.main.async { HotKey.action?() }
+                return noErr
+            }, 1, &spec, nil, &handler)
+        }
+        RegisterEventHotKey(UInt32(kVK_ANSI_E), UInt32(cmdKey | optionKey), EventHotKeyID(signature: 0x454D_4252, id: 1),
+                            GetApplicationEventTarget(), 0, &ref)
     }
 }
 
@@ -681,6 +760,16 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         didSet { store(alertSound, "alertSound"); if live, alertSound != oldValue { Self.play(alertSound) } }
     }
     private var lastPlugged: Bool?
+    @Published var calibration: Calibration? {
+        didSet {
+            guard calibration != oldValue else { return }
+            if live { UserDefaults.standard.set(calibration.flatMap { try? JSONEncoder().encode($0) }, forKey: "calibration") }
+            if calibration?.level != oldValue?.level { applyLimit() }
+        }
+    }
+    @Published var calibrationReminder: Bool { didSet { store(calibrationReminder, "calibrationReminder") } }
+    @Published var hotKeyOn: Bool { didSet { store(hotKeyOn, "hotKeyOn"); if live { HotKey.set(hotKeyOn) } } }
+    var lastCalibration: Date? { UserDefaults.standard.object(forKey: "lastCalibration") as? Date }
     static let sounds = ["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]
     static func play(_ sound: String) { if sound != "Default", sound != "None" { NSSound(named: sound)?.play() } }
     @Published var installed = Limiter.installed
@@ -717,6 +806,8 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         limitAlert = u.bool(forKey: "limitAlert")
         plugAlert = u.bool(forKey: "plugAlert")
         alertSound = u.string(forKey: "alertSound") ?? "Default"
+        calibrationReminder = u.bool(forKey: "calibrationReminder")
+        hotKeyOn = u.bool(forKey: "hotKeyOn")
         limit = UserDefaults.standard.double(forKey: "limit")
         alertsOn = UserDefaults.standard.bool(forKey: "alertsOn")
         limiterOn = UserDefaults.standard.bool(forKey: "limiterOn")
@@ -728,6 +819,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         super.init()
         samples = History.load()
         healthDays = HealthLog.load()
+        if let d = UserDefaults.standard.data(forKey: "calibration") { calibration = try? JSONDecoder().decode(Calibration.self, from: d) }
         if let d = UserDefaults.standard.data(forKey: "readyBy"), let r = try? JSONDecoder().decode(ReadyBy.self, from: d) { ready = r }
         sleeps = SleepLog.load()
         tracker = SessionTracker.load()
@@ -759,6 +851,8 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
             UserDefaults.standard.set(true, forKey: "loginAsked")
             setOpenAtLogin(true)
         }
+        HotKey.action = { MainActor.assumeIsolated { Windows.shared.show(.panel) } }
+        HotKey.set(hotKeyOn)
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 5
         // React at once when the charger goes in or out, instead of at the next 30-second check.
@@ -883,8 +977,46 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     }
 
     var limiting: Bool { installed && limiterOn }
-    var lifted: Bool { full.active || readyTarget != nil }
-    var wantedLevel: Int { heatPaused ? HeatGuard.pauseLevel : normalLevel }
+    var lifted: Bool { full.active || readyTarget != nil || calibration != nil }
+    var wantedLevel: Int { heatPaused ? HeatGuard.pauseLevel : calibration?.level ?? normalLevel }
+
+    func startCalibration() {
+        full.active = false
+        calibration = Calibration(step: .fill, since: Date())
+        updateCalibration()
+    }
+
+    func updateCalibration(now: Date = Date()) {
+        guard let c = calibration else { return }
+        let n = c.next(percent: reading.percent, pluggedIn: reading.pluggedIn, now: now)
+        guard n != c else { return }
+        calibration = n
+        guard live else { return }
+        switch n?.step {
+        case nil:
+            UserDefaults.standard.set(now, forKey: "lastCalibration")
+            notify("Calibration done", "Plug in the charger. Embercharge goes back to your usual limit.")
+        case .hold: notify("Battery full", "Keep the charger plugged in for an hour.")
+        case .drain: notify("Unplug the charger now", "Use your Mac on battery until it reaches \(Calibration.low)%.")
+        case .fill: break
+        }
+    }
+
+    /// What a link asks for.
+    func perform(_ c: Command) {
+        switch c {
+        case .chargeFull: full.start()
+        case .limit(let n): limit = Double(n); limiterOn = true
+        case .limitOn: limiterOn = true
+        case .limitOff: limiterOn = false
+        case .calibrate: startCalibration()
+        case .stop: full.active = false; calibration = nil
+        case .panel: MainActor.assumeIsolated { Windows.shared.show(.panel) }
+        case .dashboard: MainActor.assumeIsolated { Windows.shared.show(.dashboard) }
+        case .settings: MainActor.assumeIsolated { Windows.shared.show(.settings) }
+        }
+        refresh()
+    }
     var normalLevel: Int { sailing && !topping ? sailLower : Limiter.level(on: limiting, full: lifted, limit: Int(limit)) }
     var sailLower: Int { max(HeatGuard.pauseLevel, Int(limit) - Int(sailGap)) }
     var sailing: Bool { limiting && sailOn && !lifted && sailLower < Int(limit) }
@@ -927,6 +1059,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         updateHeat()
         updateReady()
         updateSail()
+        updateCalibration()
         if hardwareLimit == wantedLevel { notApplied = false }
         mac = MacHealth.now()
         awake = Awake.now()
@@ -946,6 +1079,10 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         if restartReminder, MacHealth.shouldRemind(daysUp: mac.daysUp, lastReminder: UserDefaults.standard.object(forKey: "lastRestartReminder") as? Date, now: Date()) {
             UserDefaults.standard.set(Date(), forKey: "lastRestartReminder")
             notify("Time for a restart", "Your Mac has been on for \(mac.daysUp) days. A restart can clear up slowdowns.")
+        }
+        if calibrationReminder, calibration == nil, Calibration.due(last: lastCalibration, lastReminder: UserDefaults.standard.object(forKey: "lastCalibrationReminder") as? Date, now: Date()) {
+            UserDefaults.standard.set(Date(), forKey: "lastCalibrationReminder")
+            notify("Time to calibrate the battery", "It keeps the percentage accurate. Start it from the Battery health page.")
         }
         guard alertsOn else { return }
         // With the limit on, there's no need to unplug, so that alert is only sent if asked for.
@@ -987,6 +1124,15 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
 
 /// Opening the app again while it's running shows the panel in a normal window.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ n: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(openLink(_:reply:)),
+                                                     forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+    @objc func openLink(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: text), let c = Command(url) else { return }
+        Monitor.shared.perform(c)
+    }
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         Windows.shared.show(.panel)
         return false
@@ -1385,6 +1531,40 @@ func selfTest() -> Bool {
     same("sail: a full charge wins", mon4.wantedLevel, 100)
     mon4.full.active = false; mon4.limit = 50
     same("sail: never below 50", [mon4.sailLower, mon4.wantedLevel], [50, 50])
+
+    // Calibration
+    var cb: Calibration? = Calibration(step: .fill, since: t0)
+    cb = cb?.next(percent: 90, pluggedIn: true, now: t0 + 600)
+    same("calibrate: keeps filling below 100%", cb?.step, .fill)
+    cb = cb?.next(percent: 100, pluggedIn: true, now: t0 + 1800)
+    same("calibrate: holds once full", cb, Calibration(step: .hold, since: t0 + 1800))
+    same("calibrate: holds for an hour", cb?.next(percent: 100, pluggedIn: true, now: t0 + 1800 + 3599)?.step, .hold)
+    cb = cb?.next(percent: 100, pluggedIn: true, now: t0 + 1800 + 3600)
+    same("calibrate: then runs down", cb?.step, .drain)
+    same("calibrate: unplugging early still runs down", Calibration(step: .hold, since: t0).next(percent: 99, pluggedIn: false, now: t0 + 60)?.step, .drain)
+    same("calibrate: keeps going above 15%", cb?.next(percent: 16, pluggedIn: false, now: t0)?.step, .drain)
+    same("calibrate: plugged in at 15% doesn't finish", cb?.next(percent: 15, pluggedIn: true, now: t0)?.step, .drain)
+    same("calibrate: finishes at 15% on battery", cb?.next(percent: 15, pluggedIn: false, now: t0), nil)
+    same("calibrate: levels", [Calibration(step: .fill).level, Calibration(step: .hold).level, Calibration(step: .drain).level], [100, 100, 50])
+    let mon5 = Monitor(live: false)
+    mon5.installed = true; mon5.limiterOn = true; mon5.limit = 80; mon5.ready.on = false
+    mon5.calibration = Calibration(step: .fill)
+    same("calibrate: lifts the limit", mon5.wantedLevel, 100)
+    mon5.heatPaused = true
+    same("calibrate: heat pause still wins", mon5.wantedLevel, 50)
+    mon5.heatPaused = false; mon5.calibration = nil
+    same("calibrate: back to the limit after", mon5.wantedLevel, 80)
+    same("calibrate: reminder when never done", Calibration.due(last: nil, lastReminder: nil, now: t0), true)
+    same("calibrate: no reminder within 30 days", Calibration.due(last: t0 - 29 * 86400, lastReminder: nil, now: t0), false)
+    same("calibrate: reminder after 30 days, weekly", [Calibration.due(last: t0 - 31 * 86400, lastReminder: t0 - 86400, now: t0),
+                                                       Calibration.due(last: t0 - 31 * 86400, lastReminder: t0 - 8 * 86400, now: t0)], [false, true])
+    func link(_ s: String) -> Command? { Command(URL(string: s)!) }
+    same("link: charge to full", link("embercharge://charge-full"), .chargeFull)
+    same("link: limit as a path", link("embercharge://limit/85"), .limit(85))
+    same("link: limit as a query", link("embercharge://limit?level=70"), .limit(70))
+    same("link: limit kept at 50 or more", link("embercharge://limit/20"), .limit(50))
+    same("link: limit on and off", [link("embercharge://limit/on"), link("EMBERCHARGE://Limit/OFF")], [.limitOn, .limitOff])
+    same("link: nonsense is ignored", [link("embercharge://limit/abc"), link("embercharge://limit/500"), link("embercharge://format-disk"), link("https://limit/80")], [nil, nil, nil, nil])
 
     // Readings and menu bar
     same("made: six digits", Reading.madeDate(61784013682482, calendar: cal).map { cal.dateComponents([.year, .month, .day], from: $0) },
