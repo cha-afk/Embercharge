@@ -114,14 +114,16 @@ struct DayDial: View {
 
         let pieces = DialPiece.make(samples + [Sample(time: now, percent: percent)])
         let curves = pieces.map { ($0.kind, curve($0.samples, size)) }
-        // One shape for each unbroken stretch, so no seams show where charging starts or stops.
-        for run in curves.split(whereSeparator: { $0.0 == .gap }) {
-            let pts = run.flatMap { $0.1 }
-            var area = Path()
-            area.addLines(pts.map(\.line) + pts.map(\.base).reversed())
-            area.closeSubpath()
-            c.fill(area, with: .color(Palette.area))
+        func area(_ pts: [(line: CGPoint, base: CGPoint)]) -> Path {
+            var p = Path()
+            p.addLines(pts.map(\.line) + pts.map(\.base).reversed())
+            p.closeSubpath()
+            return p
         }
+        // Stretches with no readings get a faint fill, so the day reads as one piece instead of cut-out slices.
+        for (kind, pts) in curves where kind == .gap { c.fill(area(pts), with: .color(Palette.area.opacity(0.3))) }
+        // One shape for each unbroken stretch, so no seams show where charging starts or stops.
+        for run in curves.split(whereSeparator: { $0.0 == .gap }) { c.fill(area(run.flatMap { $0.1 }), with: .color(Palette.area)) }
         c.fill(circle(inner), with: .color(Palette.back))
         if let limit {
             c.stroke(circle(radius(Double(limit))), with: .color(Palette.soft), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
@@ -163,7 +165,9 @@ struct DayDial: View {
             ZStack {
                 Canvas { c, _ in draw(c, size) }
                 VStack(spacing: 0) {
-                    Text("\(pointed?.percent ?? percent)%").font(.system(size: 30 * max(1, size / 268), weight: .medium)).monospacedDigit().foregroundStyle(Palette.ink)
+                    // Kept inside the empty middle, so it never runs into the fill or the dot for "now".
+                    Text("\(pointed?.percent ?? percent)%").font(.system(size: 26 * max(1, size / 268), weight: .medium)).monospacedDigit().foregroundStyle(Palette.ink)
+                        .lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: size * 0.28)
                     if let pointed {
                         Text(pointed.time.formatted(date: .omitted, time: .shortened)).font(.system(size: 11 * min(1.2, max(1, size / 268)))).foregroundStyle(Palette.soft)
                     }
