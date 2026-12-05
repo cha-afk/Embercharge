@@ -56,6 +56,8 @@ How much the battery holds compared with when it was new, with one averaged read
 
 ### Details
 
+![The Details page](images/details.jpg)
+
 The raw figures: the battery's voltage, current, charge in mAh, temperature, the voltage of each cell and when the battery was made. With a charger plugged in, it also shows the charger's rated power, voltage and current, where macOS reports them. The headline says when the Mac is plugged in but still using the battery, which happens with a charger that is too weak.
 
 ### Mac
@@ -98,6 +100,8 @@ Either pause It can't pause below 50%, because that is the lowest level the help
 ### General
 
 **Open at login** is on after you first open Embercharge from Applications. Leave it on: the charge limit only follows "Charge to 100%", Ready by and the temperature pauses while the app is running.
+
+![Menu bar styles](images/menu-bar-styles.png)
 
 **Menu bar** chooses what shows there: the ring and percent, the ring only, the percent only, the ring and time left, or nothing. When it's hidden, open Embercharge again from Applications or Spotlight to see the panel.
 

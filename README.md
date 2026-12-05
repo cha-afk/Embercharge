@@ -21,7 +21,7 @@
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/card-limit.jpg" alt="Settings for the charge limit, set to 80%">
+<img src="docs/images/card-limit.jpg" alt="Settings for the charge limit, set to 80%, charging again at 70%">
 <h4>Charge limit</h4>
 Stop anywhere from 50% to 100%. Need a full battery today? One click lifts the limit once. Let it sail down to a lower level before charging again, so it isn't topped up for every small drop.
 </td>
@@ -33,7 +33,7 @@ Rest at your limit, then reach 100% before you leave, on the days you choose.
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/card-heat.jpg" alt="Settings for pausing at 38 °C">
+<img src="docs/images/card-heat.jpg" alt="Settings for pausing at 38 °C and carrying on at 35 °C, with a cold pause">
 <h4>Temperature pause</h4>
 Charging pauses when the battery gets too hot, or too cold, and carries on at the temperature you choose.
 </td>
@@ -68,13 +68,17 @@ How much each night cost, and what probably kept waking your Mac.
 
 ## Read the dial
 
-The last 24 hours as a clock, with midnight at the top. The further out the line, the fuller the battery. Point anywhere on it to see the level at that time.
+The last 24 hours as a clock, with midnight at the top. The further out the line, the fuller the battery. Point anywhere on it to see the level at that time. Faint parts are times the Mac was asleep or the app was closed.
 
-<img src="docs/images/dial.png" alt="The dial with labels. Amber line: on the charger. White line: on battery. Empty part: asleep, or app closed. White dot: now. Dotted circle: your charge limit. Amber mark: ready by this time.">
+<img src="docs/images/dial.png" alt="The dial with labels. Amber line: on the charger. White line: on battery. Faint part: asleep, or app closed. White dot: now. Dotted circle: your charge limit. Amber mark: ready by this time.">
 
 In the menu bar, the ring is your battery level and the middle is what charging is doing:
 
 <img src="docs/images/menu-bar.png" alt="Empty ring: on battery. Bolt: charging. Dot: plugged in, not charging. Two bars: paused, too warm.">
+
+You choose what shows next to it in **Settings > General**:
+
+<img src="docs/images/menu-bar-styles.png" width="420" alt="Menu bar styles: ring and percent, ring only, percent only, ring and time left">
 
 <br>
 
@@ -87,6 +91,18 @@ In the menu bar, the ring is your battery level and the middle is what charging 
 **3.** Click the ring in the menu bar, then **Set up charge limit…**. macOS asks for your password once, to install [a small helper](docs/how-it-works.md#the-helper).
 
 Embercharge opens at login from then on. You can turn that off in **Settings > General**.
+
+<details>
+<summary><b>Install with Homebrew</b></summary>
+<br>
+
+```bash
+brew install --cask cha-afk/tap/embercharge
+```
+
+Then follow steps 2 and 3 above. Update with `brew upgrade --cask embercharge`. `brew uninstall --zap embercharge` removes it along with its helper and puts the limit back to 100%.
+
+</details>
 
 <details>
 <summary><b>Build it yourself instead</b></summary>
@@ -123,7 +139,7 @@ Apple silicon Macs don't have the battery control these three features use. On m
 <summary><b>Update</b></summary>
 <br>
 
-Download the newest DMG from [Releases](https://github.com/cha-afk/Embercharge/releases/latest), quit Embercharge, and drag the new one into Applications, replacing the old one. If you built it yourself:
+Download the newest DMG from [Releases](https://github.com/cha-afk/Embercharge/releases/latest), quit Embercharge, and drag the new one into Applications, replacing the old one. With Homebrew, run `brew upgrade --cask embercharge`. If you built it yourself:
 
 ```bash
 git pull && ./build.sh install

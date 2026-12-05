@@ -1526,7 +1526,7 @@ final class PreviewWindow: NSWindow {
     settle(1)
     if a.contains("--uninstalled") { m.installed = false }
     if demo {
-        m.installed = true; m.limiterOn = true; m.ready.on = true; m.heatOn = true
+        m.installed = true; m.limiterOn = true; m.ready.on = true; m.heatOn = true; m.sailOn = true
         m.reading.percent = 58; m.reading.pluggedIn = false; m.reading.charging = false; m.reading.minutes = 194; m.reading.watts = -14
         m.hardwareLimit = 80; m.awake = []
         m.mac.memoryFree = 62; m.mac.swapMB = 310; m.mac.storageFree = 212_000_000_000; m.mac.storageTotal = 500_000_000_000
@@ -1536,6 +1536,10 @@ final class PreviewWindow: NSWindow {
         m.reading.voltage = 11245; m.reading.amperage = -1245; m.reading.watts = -14; m.reading.nowMAh = 3850; m.reading.fullMAh = 6641
         m.reading.designMAh = 7336; m.reading.celsius = 31.4; m.reading.cycles = 131; m.reading.ratedCycles = 1000
         m.reading.cells = [3762, 3766, 3761]; m.reading.made = Reading.madeDate(61784013682482)
+        m.reading.pluggedIn = true; m.reading.charging = true; m.reading.amperage = 2130; m.reading.watts = 24; m.reading.minutes = 70
+        m.reading.adapter = Reading.Adapter(watts: 87, millivolts: 20000, milliamps: 4300, name: nil)
+        m.chargerWatts = 87; m.charger.peakUse = 45
+        for _ in 0..<4 { m.charger.add(m.reading) }
     }
     if a.contains("--hot") { m.reading.pluggedIn = true; m.reading.celsius = 39; m.reading.watts = 0; m.heatPaused = true }
     settle(0.3)
