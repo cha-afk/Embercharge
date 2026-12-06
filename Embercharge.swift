@@ -117,6 +117,21 @@ struct AlertRules {
     }
 }
 
+/// One-time nudge for people who leave the charge limit off: if the Mac sits plugged in and full
+/// for hours, suggest turning the limit on. Shown once, ever, so it never nags.
+struct FullNudge {
+    static let after = 8 * 3600.0
+    var fullSince: Date?       // shortcut: in-memory, so it resets on relaunch; good enough for an 8h timer
+
+    /// True once, when it's time to nudge. `shown` is the persisted "already nudged" flag.
+    mutating func check(limiting: Bool, pluggedIn: Bool, percent: Int, shown: Bool, now: Date) -> Bool {
+        guard !limiting, pluggedIn, percent >= 100 else { fullSince = nil; return false }
+        let since = fullSince ?? now
+        fullSince = since
+        return !shown && now.timeIntervalSince(since) >= Self.after
+    }
+}
+
 // MARK: - Charge limiter: the app writes a number, the root helper applies it
 
 struct FullCharge {            // "charge to 100% once"
@@ -852,6 +867,7 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
     }
     static let shared = Monitor(live: true)
     private var rules = AlertRules()
+    private var fullNudge = FullNudge()
     private var timer: Timer?
 
     init(live: Bool) {
@@ -1144,6 +1160,11 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
             notify("Time for a restart", "Your Mac has been on for \(mac.daysUp) days. A restart can clear up slowdowns.")
         }
         checkForUpdate()
+        if hardwareLimit >= 0, fullNudge.check(limiting: limiting, pluggedIn: r.pluggedIn, percent: r.percent,
+                           shown: UserDefaults.standard.bool(forKey: "fullNudgeShown"), now: Date()) {
+            UserDefaults.standard.set(true, forKey: "fullNudgeShown")
+            notify("Your battery stays full all day", "Turn on the charge limit in Embercharge to slow battery wear.")
+        }
         if calibrationReminder, calibration == nil, Calibration.due(last: lastCalibration, lastReminder: UserDefaults.standard.object(forKey: "lastCalibrationReminder") as? Date, now: Date()) {
             UserDefaults.standard.set(Date(), forKey: "lastCalibrationReminder")
             notify("Time to calibrate the battery", "It keeps the percentage accurate. Start it from the Battery health page.")
@@ -1155,6 +1176,13 @@ final class Monitor: NSObject, ObservableObject, UNUserNotificationCenterDelegat
         case .unplug: limiting ? notify("Charged to \(r.percent)%", "Charging has stopped at your limit.") : notify("Battery at \(r.percent)%", "You can unplug the charger now.")
         case .plugIn: notify("Battery at \(r.percent)%", "Time to plug in the charger.")
         case nil: break
+        }
+    }
+
+    /// Re-reads whether banners are allowed. Settings calls this on appear, so the warning clears once the user turns them on.
+    func recheckNotifications() {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            DispatchQueue.main.async { self.notificationsAllowed = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional }
         }
     }
 
@@ -1405,6 +1433,15 @@ func selfTest() -> Bool {
     f.update(percent: 100, pluggedIn: true); same("full charge ends at 100%", f.active, false)
     f.start(); f.update(percent: 70, pluggedIn: true); f.update(percent: 75, pluggedIn: false)
     same("full charge ends when unplugged", f.active, false)
+    var n = FullNudge(); let tn = Date()
+    same("nudge: quiet before 8h full", n.check(limiting: false, pluggedIn: true, percent: 100, shown: false, now: tn), false)
+    same("nudge: fires after 8h plugged in and full", n.check(limiting: false, pluggedIn: true, percent: 100, shown: false, now: tn.addingTimeInterval(FullNudge.after)), true)
+    same("nudge: silent once already shown", n.check(limiting: false, pluggedIn: true, percent: 100, shown: true, now: tn.addingTimeInterval(FullNudge.after)), false)
+    n = FullNudge()
+    _ = n.check(limiting: false, pluggedIn: true, percent: 100, shown: false, now: tn)
+    _ = n.check(limiting: false, pluggedIn: false, percent: 100, shown: false, now: tn.addingTimeInterval(3600))
+    same("nudge: timer resets when unplugged", n.check(limiting: false, pluggedIn: true, percent: 100, shown: false, now: tn.addingTimeInterval(FullNudge.after + 3600)), false)
+    same("nudge: quiet while the limit is on", n.check(limiting: true, pluggedIn: true, percent: 100, shown: false, now: tn.addingTimeInterval(2 * FullNudge.after)), false)
     let t = Date()
     same("restart: quiet at 13 days", MacHealth.shouldRemind(daysUp: 13, lastReminder: nil, now: t), false)
     same("restart: reminds at 14 days", MacHealth.shouldRemind(daysUp: 14, lastReminder: nil, now: t), true)

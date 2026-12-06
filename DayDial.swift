@@ -546,75 +546,98 @@ struct SettingsView: View {
         Binding(get: { Double(m.sailLower) }, set: { m.sailGap = m.limit - $0 })
     }
 
-    private var level: some View {
-        LabeledContent("Level") {
-            HStack(spacing: 12) {
-                Slider(value: $m.limit, in: 50...100, step: 5).labelsHidden().accessibilityLabel("Charge level")
-                Text("\(Int(m.limit))%").monospacedDigit().frame(width: 40, alignment: .trailing)
-            }
-            .frame(width: 240)
+    // One setting with an amber switch. Dims itself when disabled, since EmberSwitch doesn't.
+    private func toggle(_ title: String, _ on: Binding<Bool>, disabled: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.system(size: 13)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: on).labelsHidden().toggleStyle(EmberSwitch())
+        }
+        .opacity(disabled ? 0.4 : 1).disabled(disabled)
+    }
+
+    // A label on the left, a native control on the right.
+    private func controlRow<T: View>(_ title: String, @ViewBuilder _ control: () -> T) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.system(size: 13)).foregroundStyle(Palette.ink)
+            Spacer(minLength: 8)
+            control()
+        }
+    }
+
+    private func stepRow(_ label: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
+        controlRow(label) { Stepper("", value: value, in: range, step: step).labelsHidden() }
+    }
+
+    // The bright element: the chosen level, big, with a slider and a level bar.
+    private var levelControl: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(Int(m.limit))%").font(.system(size: 36, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.amber)
+            Slider(value: $m.limit, in: 50...100, step: 5).tint(Palette.amber).accessibilityLabel("Charge level")
+            LevelBar(percent: m.reading.percent, limit: Int(m.limit),
+                     lower: (m.installed && m.limiterOn && m.sailOn && m.limit >= 55) ? m.sailLower : nil)
         }
     }
 
     var body: some View {
-        Form {
-            Section("Charge limit") {
+        let cards = VStack(alignment: .leading, spacing: 12) {
+            Card(title: "Charge limit", symbol: "bolt.fill", tint: Palette.amber) {
                 if m.hardwareLimit < 0 {
+                    levelControl
                     hint(Monitor.noControl + ". Embercharge still alerts you at the level below.")
-                    level
                 } else if m.installed {
-                    Toggle("Stop charging at a set level", isOn: $m.limiterOn)
-                    level
-                    Toggle("Let it drop a little before charging again", isOn: $m.sailOn).disabled(!m.limiterOn)
+                    toggle("Stop charging at a set level", $m.limiterOn)
+                    levelControl
+                    toggle("Let it drop a little before charging again", $m.sailOn, disabled: !m.limiterOn)
                     if m.sailOn && m.limiterOn {
                         if m.limit >= 55 {
-                            Stepper("Charge again at \(m.sailLower)%", value: sailLower, in: max(50, m.limit - 20)...(m.limit - 5), step: 5)
+                            stepRow("Charge again at \(m.sailLower)%", sailLower, max(50, m.limit - 20)...(m.limit - 5), 5)
                         }
                         hint(m.limit >= 55
                              ? "On the charger, the battery drifts down to \(m.sailLower)% before charging back to \(Int(m.limit))%, instead of topping up every small drop. Your Mac runs on charger power in between."
                              : "Set the level to 55% or more to use this.")
                     }
-                    Toggle("Keep the limit after quitting", isOn: $m.keepAfterQuit).disabled(!m.limiterOn)
+                    toggle("Keep the limit after quitting", $m.keepAfterQuit, disabled: !m.limiterOn)
                     hint("Your Mac's limit is now \(m.hardwareLimit)%. macOS may show up to \(min(100, m.hardwareLimit + ChargeLimit.overshoot))%, and a little more after sleep.")
                     if m.notApplied { hint("The Mac hasn't accepted the new limit. Embercharge will keep trying.", warn: true) }
                 } else {
-                    LabeledContent("Not set up") { Button(m.settingUp ? "Setting up…" : "Set up…") { m.setup("install") }.disabled(m.settingUp) }
-                    level
+                    levelControl
+                    controlRow("Not set up") { Button(m.settingUp ? "Setting up…" : "Set up…") { m.setup("install") }.disabled(m.settingUp) }
                     hint("Setup asks for your Mac password once.")
                 }
                 if let e = m.setupError { hint(e, warn: true) }
             }
             if m.installed {
-                Section("Ready by") {
-                    Toggle("Charge to 100% before a set time", isOn: $m.ready.on).disabled(!m.limiterOn)
+                Card(title: "Ready by", symbol: "alarm.fill", tint: Palette.green) {
+                    toggle("Charge to 100% before a set time", $m.ready.on, disabled: !m.limiterOn)
                     if m.ready.on && m.limiterOn {
-                        DatePicker("Time", selection: readyTime, displayedComponents: .hourAndMinute)
+                        controlRow("Time") { DatePicker("", selection: readyTime, displayedComponents: .hourAndMinute).labelsHidden() }
                         days
                         hint(m.readyText + (m.readyTarget == nil && !m.ready.days.isEmpty ? ". Leave the charger plugged in." : "."))
                     }
                 }
-                Section("Temperature") {
-                    Toggle("Pause charging when the battery is hot", isOn: $m.heatOn)
+                Card(title: "Temperature", symbol: "thermometer.medium", tint: Palette.orange) {
+                    toggle("Pause charging when the battery is hot", $m.heatOn)
                     if m.heatOn {
-                        Stepper("Pause at \(Int(m.heatLimit)) °C", value: $m.heatLimit, in: 35...45, step: 1)
-                        Stepper("Carry on at \(Int(m.heatResume)) °C", value: $m.heatResume, in: 30...(m.heatLimit - 1), step: 1)
+                        stepRow("Pause at \(Int(m.heatLimit)) °C", $m.heatLimit, 35...45, 1)
+                        stepRow("Carry on at \(Int(m.heatResume)) °C", $m.heatResume, 30...(m.heatLimit - 1), 1)
                     }
-                    Toggle("Don't charge when the battery is cold", isOn: $m.coldOn)
+                    toggle("Don't charge when the battery is cold", $m.coldOn)
                     if m.coldOn {
-                        Stepper("At \(Int(m.coldLimit)) °C or colder", value: $m.coldLimit, in: 5...15, step: 1)
+                        stepRow("At \(Int(m.coldLimit)) °C or colder", $m.coldLimit, 5...15, 1)
                     }
                     if m.heatOn || m.coldOn {
                         hint(m.heatPaused ? m.heatText + "." : "The battery is \(Int(m.reading.celsius.rounded())) °C now. Charging can't be paused below 50%.")
                     }
                 }
             }
-            Section("General") {
-                Toggle("Open at login", isOn: Binding(get: { m.openAtLogin }, set: { m.setOpenAtLogin($0) }))
-                Picker("Menu bar", selection: $m.menuStyle) {
-                    ForEach(MenuStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Card(title: "General", symbol: "gearshape.fill", tint: Palette.blue) {
+                toggle("Open at login", Binding(get: { m.openAtLogin }, set: { m.setOpenAtLogin($0) }))
+                controlRow("Menu bar") {
+                    Picker("", selection: $m.menuStyle) { ForEach(MenuStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.labelsHidden().fixedSize()
                 }
-                Toggle("Open the panel with ⌥⌘E", isOn: $m.hotKeyOn)
-                Toggle("Check for updates once a day", isOn: $m.updateCheck)
+                toggle("Open the panel with ⌥⌘E", $m.hotKeyOn)
+                toggle("Check for updates once a day", $m.updateCheck)
                 if m.updateCheck {
                     hint(m.available.map { "Embercharge \($0.version) is available. Use Download in the panel." }
                          ?? (m.checkFailed ? "Couldn't reach GitHub. Embercharge tries again tomorrow." : "You have the newest version, \(UpdateCheck.current)."), warn: m.checkFailed)
@@ -625,41 +648,52 @@ struct SettingsView: View {
                 }
                 if let e = m.loginError { hint(e, warn: true) }
             }
-            Section("Alerts") {
-                Toggle("Battery alerts", isOn: $m.alertsOn)
+            Card(title: "Alerts", symbol: "bell.fill", tint: Palette.pink) {
+                toggle("Battery alerts", $m.alertsOn)
                 if m.alertsOn {
-                    Stepper("Low battery at \(Int(m.lowAlert))%", value: $m.lowAlert, in: 5...50, step: 5)
+                    stepRow("Low battery at \(Int(m.lowAlert))%", $m.lowAlert, 5...50, 5)
                     if m.limiting {
-                        Toggle("When charging reaches the limit", isOn: $m.limitAlert)
+                        toggle("When charging reaches the limit", $m.limitAlert)
                     }
-                    Toggle("When the charger goes in or out", isOn: $m.plugAlert)
-                    Picker("Sound", selection: $m.alertSound) {
-                        Text("Default").tag("Default")
-                        Text("None").tag("None")
-                        Divider()
-                        ForEach(Monitor.sounds, id: \.self) { Text($0).tag($0) }
+                    toggle("When the charger goes in or out", $m.plugAlert)
+                    controlRow("Sound") {
+                        Picker("", selection: $m.alertSound) {
+                            Text("Default").tag("Default")
+                            Text("None").tag("None")
+                            Divider()
+                            ForEach(Monitor.sounds, id: \.self) { Text($0).tag($0) }
+                        }.labelsHidden().fixedSize()
                     }
                     hint((m.limiting ? "" : "You'll also hear at \(Int(m.limit))%, so you can unplug. ") + "Embercharge also tells you when a charger can't keep up.")
                 }
-                Toggle("Restart reminder after \(MacHealth.restartAfterDays) days", isOn: $m.restartReminder)
-                Toggle("Calibration reminder every 30 days", isOn: $m.calibrationReminder)
+                toggle("Restart reminder after \(MacHealth.restartAfterDays) days", $m.restartReminder)
+                toggle("Calibration reminder every 30 days", $m.calibrationReminder)
                 if !m.notificationsAllowed {
                     hint("Notifications are off for Embercharge, so you'll only hear a sound. Turn them on in System Settings > Notifications.", warn: true)
+                    Button("Open Notification Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                    }
+                    .buttonStyle(.bordered).controlSize(.small)
                 }
             }
             if m.installed {
-                Section {
-                    LabeledContent("Charge limit helper") { Button("Remove…") { m.setup("uninstall") }.disabled(m.settingUp) }
+                Card(title: "Charge limit helper", symbol: "trash", tint: Palette.warning) {
+                    controlRow("Remove the helper") { Button("Remove…") { m.setup("uninstall") }.disabled(m.settingUp) }
                     hint("Puts the limit back to 100% and removes the helper. Do this before deleting Embercharge.")
                 }
             }
         }
-        .formStyle(.grouped)
-        .toggleStyle(.switch)
-        .tint(Palette.amber)
-        .frame(width: 460, height: height)
+        .padding(14)
+        .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { m.refresh() }
+        .tint(Palette.amber)
+
+        return Group {
+            if let height { ScrollView { cards }.frame(width: 480, height: height) }
+            else { cards }
+        }
+        .background(Palette.back)
+        .onAppear { m.refresh(); m.recheckNotifications() }
     }
 }
 
